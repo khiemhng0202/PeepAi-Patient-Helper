@@ -1,0 +1,35 @@
+name: CI
+
+# Runs on every branch, so work in progress is checked before it reaches main.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Takes the pnpm version from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Build dashboard
+        run: pnpm --filter @peep/dashboard build
+      - name: Export mobile app for web
+        run: pnpm --filter @peep/mobile export:web
+        env:
+          CI: "1"
