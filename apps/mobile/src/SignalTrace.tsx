@@ -1,26 +1,29 @@
 import { useEffect, useRef } from "react";
-import { Animated } from "react-native";
+import { Animated, Platform } from "react-native";
 import Svg, { Circle, Defs, G, Line, LinearGradient, Polygon, Polyline, Rect, Stop, Text } from "react-native-svg";
 import { colors } from "./theme";
 import type { PatientSignal, SignalEvent } from "./api";
 
 // Mobile port of the dashboard SignalMonitor: the jaw bite-force trace (0..1)
 // VNPT AI watches, with the threshold and the bites that formed the match.
-const W = 760;
-const H = 230;
+// Sized close to a phone's width, so axis text stays readable.
+const W = 340;
+const H = 160;
 const PAD = { l: 10, r: 10, t: 14, b: 26 };
+// SVG text on web falls back to a serif face unless told otherwise.
+const FONT = Platform.OS === "web" ? "system-ui, sans-serif" : undefined;
 const X0 = PAD.l;
 const X1 = W - PAD.r;
 const Y0 = PAD.t;
 const Y1 = H - PAD.b;
 
-export function SignalTrace({ signal, height = 150 }: { signal: PatientSignal; height?: number }) {
+export function SignalTrace({ signal, thresholdLabel }: { signal: PatientSignal; thresholdLabel: string }) {
   const { samples, durationMs, amplitudeThreshold, events, help } = signal;
   const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     fade.setValue(0);
-    Animated.timing(fade, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+    Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }).start();
   }, [fade, signal]);
 
   const x = (t: number) => X0 + (durationMs ? t / durationMs : 0) * (X1 - X0);
@@ -33,31 +36,31 @@ export function SignalTrace({ signal, height = 150 }: { signal: PatientSignal; h
   let biteNo = 0;
 
   return (
-    <Animated.View style={{ width: "100%", height, opacity: fade }}>
+    <Animated.View style={{ width: "100%", aspectRatio: W / H, opacity: fade }}>
       <Svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%">
         <Defs>
-          <LinearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor={colors.accent} />
-            <Stop offset="1" stopColor={colors.accenth} />
-          </LinearGradient>
           <LinearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={colors.accent} stopOpacity={0.22} />
-            <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
+            <Stop offset="0" stopColor={colors.care} stopOpacity={0.3} />
+            <Stop offset="1" stopColor={colors.care} stopOpacity={0} />
           </LinearGradient>
         </Defs>
 
         {[0, 0.25, 0.5, 0.75, 1].map((v) => (
-          <Line key={v} x1={X0} x2={X1} y1={y(v)} y2={y(v)} stroke={colors.fg} strokeOpacity={v === 0 ? 0.16 : 0.06} />
+          <Line key={v} x1={X0} x2={X1} y1={y(v)} y2={y(v)} stroke={colors.fg} strokeOpacity={v === 0 ? 0.3 : 0.1} />
         ))}
         {Array.from({ length: seconds + 1 }, (_, i) => i).map((s) => (
           <G key={s}>
-            <Line x1={x(s * 1000)} x2={x(s * 1000)} y1={Y0} y2={Y1} stroke={colors.fg} strokeOpacity={0.05} />
-            <Text x={x(s * 1000)} y={H - 7} fill={colors.mutedfg} fontSize="13" textAnchor="middle">{`${s}s`}</Text>
+            <Line x1={x(s * 1000)} x2={x(s * 1000)} y1={Y0} y2={Y1} stroke={colors.fg} strokeOpacity={0.08} />
+            <Text x={x(s * 1000)} y={H - 7} fill={colors.mutedfg} fontFamily={FONT} fontSize="13" textAnchor="middle">{`${s}s`}</Text>
           </G>
         ))}
 
-        <Line x1={X0} x2={X1} y1={y(amplitudeThreshold)} y2={y(amplitudeThreshold)} stroke={colors.warn} strokeWidth="1.5" strokeDasharray="5 5" strokeOpacity={0.7} />
-        <Text x={X1 - 4} y={y(amplitudeThreshold) - 5} fill={colors.warn} fontSize="13" textAnchor="end" opacity={0.85}>ngưỡng cắn</Text>
+        <Line x1={X0} x2={X1} y1={y(amplitudeThreshold)} y2={y(amplitudeThreshold)} stroke={colors.accent} strokeWidth="1.5" strokeDasharray="5 5" />
+        <Text x={X1 - 4} y={y(amplitudeThreshold) - 5} fill={colors.accent} fontFamily={FONT} fontSize="13" textAnchor="end">{thresholdLabel}</Text>
+
+        {/* trace under the markers so their numbers stay readable */}
+        <Polygon points={area} fill="url(#fill)" stroke="none" />
+        <Polyline points={points} fill="none" stroke={colors.mutedfg} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
 
         {events.map((ev, i) => {
           const hit = matchT.has(ev.startT);
@@ -69,9 +72,6 @@ export function SignalTrace({ signal, height = 150 }: { signal: PatientSignal; h
           }
           return <Bite key={i} ev={ev} hit={hit} n={hit ? ++biteNo : undefined} x={x} y={y} />;
         })}
-
-        <Polygon points={area} fill="url(#fill)" stroke="none" />
-        <Polyline points={points} fill="none" stroke="url(#trace)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
       </Svg>
     </Animated.View>
   );
@@ -84,9 +84,9 @@ function Bite({ ev, hit, n, x, y }: { ev: SignalEvent; hit: boolean; n?: number;
   return (
     <G>
       <Line x1={cx} x2={cx} y1={cy} y2={Y1} stroke={color} strokeOpacity={hit ? 0.5 : 0.25} />
-      <Circle cx={cx} cy={cy} r={hit ? 13 : 5} fill={hit ? color : "none"} stroke={color} strokeWidth={hit ? 0 : 2} />
+      <Circle cx={cx} cy={cy} r={hit ? 11 : 5} fill={hit ? color : "none"} stroke={color} strokeWidth={hit ? 0 : 2} />
       {n != null && (
-        <Text x={cx} y={cy + 5} fill={colors.bg} fontSize="16" fontWeight="700" textAnchor="middle">{String(n)}</Text>
+        <Text x={cx} y={cy + 5} fill={colors.card} fontFamily={FONT} fontSize="14" fontWeight="700" textAnchor="middle">{String(n)}</Text>
       )}
     </G>
   );

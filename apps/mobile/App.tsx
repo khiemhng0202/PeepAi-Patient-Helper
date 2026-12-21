@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, SafeAreaView, ScrollView, StatusBar as NativeStatusBar, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { colors } from "./src/theme";
+import { colors, shared } from "./src/theme";
 import { strings, type Lang } from "./src/i18n";
 import { login, type Session } from "./src/api";
 import { PatientScreen } from "./src/PatientScreen";
 import { CaregiverScreen } from "./src/CaregiverScreen";
+import { Icon, Logo, Notice, type IconName } from "./src/ui";
 
 type Role = "patient" | "caregiver" | null;
 
@@ -14,14 +15,18 @@ export function App() {
   const [role, setRole] = useState<Role>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const t = strings[lang];
 
   async function choose(r: "patient" | "caregiver") {
     setBusy(true);
+    setFailed(false);
     try {
       const s = await login(r === "patient" ? "pat1" : "care1", "pw");
       setSession(s);
       setRole(r);
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -33,62 +38,96 @@ export function App() {
   }
 
   return (
-    <View style={styles.app}>
+    <SafeAreaView style={styles.app}>
       <StatusBar style="light" />
       <View style={styles.topbar}>
         {role ? (
-          <Pressable onPress={reset} style={styles.topBtn} accessibilityRole="button">
-            <Text style={styles.topBtnText}>‹ {t.back}</Text>
+          <Pressable onPress={reset} style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]} accessibilityRole="button">
+            <Icon name="back" size={20} color={colors.onAccent} />
+            <Text style={styles.topBtnText}>{t.back}</Text>
           </Pressable>
         ) : (
-          <Text style={styles.brand}>PEEP</Text>
+          <Text style={styles.brand}>PEEP AI</Text>
         )}
         <View style={{ flex: 1 }} />
-        <Pressable onPress={() => setLang(lang === "vi" ? "en" : "vi")} style={styles.topBtn} accessibilityRole="button">
-          <Text style={styles.topBtnText}>{lang === "vi" ? "EN" : "VI"}</Text>
+        <Pressable
+          onPress={() => setLang(lang === "vi" ? "en" : "vi")}
+          style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.topBtnText}>{lang === "vi" ? "English" : "Tiếng Việt"}</Text>
         </Pressable>
       </View>
 
-      {busy && (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.fg} />
-        </View>
-      )}
-
-      {!busy && !role && (
-        <View style={styles.center}>
-          <View style={styles.logo}>
-            <View style={styles.logoDot} />
+      <View style={styles.body}>
+        {busy && (
+          <View style={styles.center} accessibilityLiveRegion="polite">
+            <ActivityIndicator size="large" color={colors.accent} />
+            <Text style={[shared.muted, { marginTop: 12 }]}>{t.connecting}</Text>
           </View>
-          <Text style={styles.title}>PEEP</Text>
-          <Text style={styles.subtitle}>{t.notReplace115}</Text>
-          <Pressable onPress={() => choose("patient")} style={[styles.rolebtn, { backgroundColor: colors.accent }]} accessibilityRole="button">
-            <Text style={styles.rolebtnText}>{t.iAmPatient}</Text>
-          </Pressable>
-          <Pressable onPress={() => choose("caregiver")} style={[styles.rolebtn, styles.rolebtnOutline]} accessibilityRole="button">
-            <Text style={[styles.rolebtnText, { color: colors.fg }]}>{t.iAmCaregiver}</Text>
-          </Pressable>
-        </View>
-      )}
+        )}
 
-      {!busy && role === "patient" && session && <PatientScreen session={session} t={t} />}
-      {!busy && role === "caregiver" && session && <CaregiverScreen session={session} t={t} />}
-    </View>
+        {!busy && !role && (
+          <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+            <View style={styles.hero}>
+              <View style={styles.heroInner}>
+                <Logo size={60} />
+                <Text style={styles.title} accessibilityRole="header">{t.tagline}</Text>
+                <Text style={styles.subtitle}>{t.taglineBody}</Text>
+              </View>
+            </View>
+            <View style={[shared.page, { paddingTop: 24 }]}>
+              <Text style={[shared.h2, { marginBottom: 14 }]} accessibilityRole="header">{t.chooseRole}</Text>
+              {failed && <Notice tone="danger" icon="offline" style={{ marginBottom: 16, width: "100%" }}>{t.connectFailed}</Notice>}
+              <RoleButton icon="user" title={t.iAmPatient} hint={t.patientHint} onPress={() => choose("patient")} />
+              <RoleButton icon="users" title={t.iAmCaregiver} hint={t.caregiverHint} onPress={() => choose("caregiver")} />
+              <Text style={shared.footer}>{t.prototype} {t.notReplace115}</Text>
+            </View>
+          </ScrollView>
+        )}
+
+        {!busy && role === "patient" && session && <PatientScreen session={session} t={t} />}
+        {!busy && role === "caregiver" && session && <CaregiverScreen session={session} t={t} />}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function RoleButton({ icon, title, hint, onPress }: { icon: IconName; title: string; hint: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.role, pressed && { backgroundColor: colors.accentsoft }]}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${hint}`}
+    >
+      <View style={styles.roleIcon}>
+        <Icon name={icon} size={30} color={colors.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.roleTitle}>{title}</Text>
+        <Text style={shared.muted}>{hint}</Text>
+      </View>
+      <Icon name="chevron" color={colors.control} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: colors.bg },
-  topbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12 },
-  brand: { color: colors.fg, fontWeight: "700", fontSize: 18 },
-  topBtn: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  topBtnText: { color: colors.fg, fontSize: 16 },
+  // SafeAreaView handles iOS insets; Android needs the status bar height.
+  app: { flex: 1, backgroundColor: colors.accent, paddingTop: Platform.OS === "android" ? NativeStatusBar.currentHeight ?? 0 : 0 },
+  topbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 0, backgroundColor: colors.accent },
+  body: { flex: 1, backgroundColor: colors.bg },
+  brand: { color: colors.onAccent, fontWeight: "700", fontSize: 20, paddingHorizontal: 8 },
+  topBtn: { minHeight: 64, minWidth: 48, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, borderRadius: 10 },
+  pressed: { backgroundColor: colors.accenth },
+  topBtnText: { color: colors.onAccent, fontSize: 17, fontWeight: "600" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  logo: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.raised, borderWidth: 1, borderColor: colors.accent, alignItems: "center", justifyContent: "center", marginBottom: 16 },
-  logoDot: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.accent },
-  title: { color: colors.fg, fontSize: 44, fontWeight: "800", letterSpacing: 2 },
-  subtitle: { color: colors.mutedfg, marginTop: 8, marginBottom: 40, textAlign: "center" },
-  rolebtn: { width: "100%", maxWidth: 360, minHeight: 64, borderRadius: 16, alignItems: "center", justifyContent: "center", marginTop: 16 },
-  rolebtnOutline: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-  rolebtnText: { color: colors.bg, fontSize: 20, fontWeight: "700" },
+  hero: { backgroundColor: colors.accent, paddingTop: 20, paddingBottom: 32 },
+  heroInner: { width: "100%", maxWidth: 560, alignSelf: "center", paddingHorizontal: 20 },
+  title: { color: colors.onAccent, fontSize: 28, lineHeight: 36, fontWeight: "700", marginTop: 20 },
+  subtitle: { color: colors.onDeepMuted, fontSize: 18, lineHeight: 28, marginTop: 8 },
+  role: { width: "100%", minHeight: 96, flexDirection: "row", alignItems: "center", gap: 14, padding: 16, marginBottom: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.control, backgroundColor: colors.card },
+  roleIcon: { width: 56, height: 56, borderRadius: 12, backgroundColor: colors.accentsoft, alignItems: "center", justifyContent: "center" },
+  roleTitle: { color: colors.fg, fontSize: 20, lineHeight: 27, fontWeight: "700" },
 });

@@ -31,7 +31,8 @@ async function req<T>(path: string, token: string, init: RequestInit = {}): Prom
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
-      "content-type": "application/json",
+      // Fastify rejects an empty body that is declared as JSON (400).
+      ...(init.body ? { "content-type": "application/json" } : {}),
       authorization: `Bearer ${token}`,
       ...init.headers,
     },

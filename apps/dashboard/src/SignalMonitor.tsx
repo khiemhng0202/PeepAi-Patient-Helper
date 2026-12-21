@@ -4,9 +4,10 @@ import type { PatientSignal, SignalEvent } from "./api.ts";
 // Clinical-monitor strip for the jaw bite-force signal (0..1). Not literally EEG:
 // it is the sensor trace VNPT AI watches, with the deliberate bites that formed
 // the HELP match marked. Drawn by hand in SVG so it adds no dependency.
-const W = 760;
-const H = 230;
-const PAD = { l: 10, r: 10, t: 14, b: 26 };
+// Sized close to the panel it sits in, so axis text stays readable.
+const W = 440;
+const H = 190;
+const PAD = { l: 14, r: 14, t: 16, b: 26 };
 const X0 = PAD.l;
 const X1 = W - PAD.r;
 const Y0 = PAD.t; // v = 1
@@ -45,36 +46,35 @@ export function SignalMonitor({ signal }: { signal: PatientSignal }) {
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      className="block w-full"
-      style={{ height: "clamp(150px, 26vh, 220px)" }}
+      className="mx-auto block h-auto w-full max-w-[640px]"
       role="img"
       aria-label={label}
     >
       <defs>
-        <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="var(--color-accent)" />
-          <stop offset="1" stopColor="var(--color-accenth)" />
-        </linearGradient>
         <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--color-accent)" stopOpacity="0.22" />
-          <stop offset="1" stopColor="var(--color-accent)" stopOpacity="0" />
+          <stop offset="0" stopColor="var(--color-care)" stopOpacity="0.3" />
+          <stop offset="1" stopColor="var(--color-care)" stopOpacity="0" />
         </linearGradient>
       </defs>
 
       {/* monitor grid */}
       {[0, 0.25, 0.5, 0.75, 1].map((v) => (
-        <line key={v} x1={X0} x2={X1} y1={y(v)} y2={y(v)} stroke="var(--color-fg)" strokeOpacity={v === 0 ? 0.16 : 0.06} />
+        <line key={v} x1={X0} x2={X1} y1={y(v)} y2={y(v)} stroke="var(--color-fg)" strokeOpacity={v === 0 ? 0.3 : 0.1} />
       ))}
       {Array.from({ length: seconds + 1 }, (_, i) => i).map((s) => (
         <g key={s}>
-          <line x1={x(s * 1000)} x2={x(s * 1000)} y1={Y0} y2={Y1} stroke="var(--color-fg)" strokeOpacity={0.05} />
+          <line x1={x(s * 1000)} x2={x(s * 1000)} y1={Y0} y2={Y1} stroke="var(--color-fg)" strokeOpacity={0.08} />
           <text x={x(s * 1000)} y={H - 7} fill="var(--color-mutedfg)" fontSize="13" textAnchor="middle">{s}s</text>
         </g>
       ))}
 
       {/* detection threshold */}
-      <line x1={X0} x2={X1} y1={y(amplitudeThreshold)} y2={y(amplitudeThreshold)} stroke="var(--color-warn)" strokeWidth="1.5" strokeDasharray="5 5" strokeOpacity="0.7" />
-      <text x={X1 - 4} y={y(amplitudeThreshold) - 5} fill="var(--color-warn)" fontSize="13" textAnchor="end" opacity="0.85">ngưỡng cắn</text>
+      <line x1={X0} x2={X1} y1={y(amplitudeThreshold)} y2={y(amplitudeThreshold)} stroke="var(--color-accent)" strokeWidth="1.5" strokeDasharray="5 5" />
+      <text x={X1 - 4} y={y(amplitudeThreshold) - 5} fill="var(--color-accent)" fontSize="13" textAnchor="end">ngưỡng cắn</text>
+
+      {/* signal, under the markers so their numbers stay readable */}
+      <polyline points={area} fill="url(#fill)" stroke="none" />
+      <polyline ref={traceRef} className="trace-draw" points={points} fill="none" stroke="var(--color-mutedfg)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
 
       {/* detected events: bands + peak markers */}
       {events.map((ev, i) => {
@@ -87,10 +87,6 @@ export function SignalMonitor({ signal }: { signal: PatientSignal }) {
         }
         return <Bite key={i} ev={ev} hit={hit} n={hit ? ++biteNo : undefined} x={x} y={y} />;
       })}
-
-      {/* signal */}
-      <polyline points={area} fill="url(#fill)" stroke="none" />
-      <polyline ref={traceRef} className="trace-draw" points={points} fill="none" stroke="url(#trace)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
@@ -102,9 +98,9 @@ function Bite({ ev, hit, n, x, y }: { ev: SignalEvent; hit: boolean; n?: number;
   return (
     <g>
       <line x1={cx} x2={cx} y1={cy} y2={Y1} stroke={color} strokeOpacity={hit ? 0.5 : 0.25} />
-      <circle cx={cx} cy={cy} r={hit ? 13 : 5} fill={hit ? color : "none"} stroke={color} strokeWidth={hit ? 0 : 2} />
+      <circle cx={cx} cy={cy} r={hit ? 11 : 5} fill={hit ? color : "none"} stroke={color} strokeWidth={hit ? 0 : 2} />
       {n != null && (
-        <text x={cx} y={cy + 5} fill="var(--color-bg)" fontSize="16" fontWeight="700" textAnchor="middle">{n}</text>
+        <text x={cx} y={cy + 5} fill="var(--color-card)" fontSize="14" fontWeight="700" textAnchor="middle">{n}</text>
       )}
     </g>
   );

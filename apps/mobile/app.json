@@ -1,15 +1,23 @@
 {
   "expo": {
-    "name": "PEEP",
+    "name": "PEEP AI",
     "slug": "peep",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "peep",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0F172A",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8F7F4",
+    "icon": "./assets/icon.png",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F4C5C"
+      }
+    },
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/favicon.png"
     },
     "newArchEnabled": true
   }

@@ -1,57 +1,20 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { io } from "socket.io-client";
-import type { Alert, AlertOutcome, PatientProfile } from "@peep/types";
+import type { Alert, PatientProfile } from "@peep/types";
 import {
   API_URL,
   ackAlert,
   dispatchAlert,
-  getSignal,
   listAlerts,
   listPatients,
   login,
   resolveAlert,
-  type PatientSignal,
   type Session,
 } from "./api.ts";
-import { SignalMonitor } from "./SignalMonitor.tsx";
-
-const PATTERN_VI: Record<string, string> = {
-  double_bite: "Cắn hai lần",
-  triple_bite: "Cắn ba lần",
-  long_clench: "Nghiến giữ lâu",
-  bite_pause_bite: "Cắn – dừng – cắn",
-};
-
-const STATUS_VI: Record<Alert["status"], string> = {
-  created: "Mới",
-  delivered: "Mới",
-  acknowledged: "Đã nhận",
-  dispatched: "Đã điều xe",
-  resolved: "Đã xử lý",
-  cancelled: "Hủy (báo giả)",
-};
-
-const OUTCOME_VI: Record<AlertOutcome, string> = {
-  real_emergency: "Cấp cứu thật",
-  false_alarm: "Báo giả",
-  test: "Thử nghiệm",
-};
-
-const isOpen = (a: Alert) => a.status !== "resolved" && a.status !== "cancelled";
-const isUrgent = (a: Alert, p?: PatientProfile) =>
-  (p?.dependencyLevel === "high" || a.notified.includes("dispatcher")) && isOpen(a);
-
-function patientLocation(p?: PatientProfile): string {
-  if (!p) return "";
-  if (p.locationType === "ward") return `Phòng ${p.location.room ?? "?"} · Khoa ${p.location.ward ?? "?"}`;
-  return p.location.address ?? "Tại nhà";
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter((w) => !/^\d+$/.test(w));
-  const pick = parts.length ? parts : name.trim().split(/\s+/);
-  return pick.slice(-2).map((w) => w[0]?.toUpperCase() ?? "").join("");
-}
+import { PATTERN_HOW, PATTERN_VI, ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
+import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
+import { PatientPanel, PatientView } from "./panel.tsx";
+import { Button, Chip, ErrorNote, Icon, Logo, PatternGlyph, type IconName } from "./ui.tsx";
 
 function useClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -60,15 +23,6 @@ function useClock(): number {
     return () => clearInterval(id);
   }, []);
   return now;
-}
-
-function age(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(1, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function hms(ms: number): string {
-  return new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export function App() {
@@ -101,79 +55,133 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
     try {
       onLogin(await login(username, password));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
+      // fetch() rejects with a TypeError (English text) when the server is unreachable.
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "Không kết nối được máy chủ. Hãy thử lại.");
     } finally {
       setBusy(false);
     }
   }
 
+  const field = "focus-ring mt-1.5 min-h-12 w-full rounded-lg border border-control bg-card px-4 text-base font-normal text-fg";
+
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl border border-border bg-card p-7 shadow-2xl shadow-black/40">
-        <div className="flex items-center gap-2.5">
-          <Logo />
-          <div>
-            <h1 className="text-lg font-semibold leading-tight">PEEP</h1>
-            <p className="text-xs text-mutedfg">Bảng điều phối bệnh viện</p>
-          </div>
+    <main className="grid min-h-full lg:grid-cols-[1.1fr_1fr]">
+      <div className="flex flex-col bg-accent p-6 text-white max-lg:hidden lg:p-14">
+        <p className="flex items-center gap-3 text-xl font-bold"><Logo bare /> PEEP AI</p>
+        <div className="my-auto max-w-lg">
+          <p className="text-[2.5rem] font-bold leading-[1.15] tracking-[-0.02em]">Gọi cứu khi không thể nói hay dùng tay.</p>
+          <p className="mt-4 text-lg text-white/85">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
+          <ul className="mt-10 space-y-4">
+            {["double_bite", "bite_pause_bite", "long_clench"].map((id) => (
+              <li key={id} className="flex items-center gap-4">
+                <PatternGlyph id={id} dark />
+                <span>
+                  <span className="block font-semibold">{PATTERN_VI[id]}</span>
+                  <span className="block text-white/80">{PATTERN_HOW[id]}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
-        <label className="mt-6 block text-sm text-mutedfg">
-          Tài khoản
-          <input
-            className="mt-1.5 w-full rounded-xl border border-border bg-raised px-3.5 py-2.5 text-fg outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoComplete="username"
-          />
-        </label>
-        <label className="mt-3 block text-sm text-mutedfg">
-          Mật khẩu
-          <input
-            type="password"
-            className="mt-1.5 w-full rounded-xl border border-border bg-raised px-3.5 py-2.5 text-fg outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-          />
-        </label>
-        {error && <p className="mt-3 text-sm text-danger">{error}</p>}
-        <button
-          type="submit"
-          disabled={busy}
-          className="mt-6 h-11 w-full rounded-xl bg-accent font-semibold text-bg outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-60"
-        >
-          {busy ? "Đang vào…" : "Đăng nhập"}
-        </button>
-        <p className="mt-4 text-xs text-mutedfg">Thử: disp1 / nurse1 / doc1, mật khẩu pw</p>
-      </form>
-    </div>
+        <p className="font-medium">Mỗi tín hiệu lặng lẽ đều xứng đáng được đáp lại.</p>
+        <p className="mt-1 text-white/80">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
+      </div>
+      <div className="flex items-center justify-center p-4 sm:p-6">
+        <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-border bg-card p-6 sm:p-8">
+          <div className="flex items-center gap-3">
+            <Logo />
+            <div>
+              <h1 className="text-2xl font-bold leading-tight">PEEP AI</h1>
+              <p className="text-base text-mutedfg">Bảng điều phối bệnh viện</p>
+            </div>
+          </div>
+          <label className="mt-7 block text-base font-semibold">
+            Tài khoản
+            <input className={field} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          </label>
+          <label className="mt-4 block text-base font-semibold">
+            Mật khẩu
+            <input type="password" className={field} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          </label>
+          {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
+          <Button type="submit" variant="primary" disabled={busy} busy={busy} className="mt-6 w-full">
+            {busy ? "Đang vào…" : "Đăng nhập"}
+          </Button>
+          <p className="mt-5 text-sm text-mutedfg">Tài khoản demo: disp1, nurse1 hoặc doc1. Mật khẩu: pw.</p>
+          <p className="mt-1 text-sm text-mutedfg">PEEP không thay thế số cấp cứu 115.</p>
+        </form>
+      </div>
+    </main>
   );
 }
+
+type LoadState = "loading" | "ready" | "error" | "expired";
+type Conn = "connecting" | "online" | "offline";
 
 function Dashboard({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [patients, setPatients] = useState<Record<string, PatientProfile>>({});
-  const [connected, setConnected] = useState(false);
+  const [conn, setConn] = useState<Conn>("connecting");
+  const [load, setLoad] = useState<LoadState>("loading");
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null); // patient opened from the list
+  const [events, setEvents] = useState<BoardEvent[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lost, setLost] = useState<Alert[]>([]); // open alerts the server stopped returning
+  const shown = useRef<Alert[]>([]);
+  const requested = useRef(0);
+  const applied = useRef(0);
   const now = useClock();
   const { token } = session;
 
   async function refetch() {
+    // Reloads overlap (button, socket events, actions). An answer that arrives
+    // after a newer one was shown is dropped, so the list never steps back.
+    const n = ++requested.current;
+    setRefreshing(true);
     try {
       const [a, p] = await Promise.all([listAlerts(token), listPatients(token)]);
+      if (n < applied.current) return;
+      applied.current = n;
+      const ids = new Set(a.map((x) => x.id));
+      const gone = shown.current.filter((x) => isOpen(x) && !ids.has(x.id));
+      if (gone.length > 0) setLost((prev) => [...prev, ...gone]);
+      shown.current = a;
       setAlerts(a);
       setPatients(Object.fromEntries(p.map((x) => [x.id, x])));
-    } catch {
-      /* transient; the socket will prompt another refetch */
+      setLoad("ready");
+      setUpdatedAt(Date.now());
+    } catch (err) {
+      if (n < applied.current) return;
+      // Keep the last list on screen, but say that it may be out of date.
+      setLoad(err instanceof Error && err.message.startsWith("401") ? "expired" : "error");
+    } finally {
+      if (n === requested.current) setRefreshing(false);
     }
   }
 
   useEffect(() => {
     void refetch();
+    let dropped = false;
     const socket = io(API_URL, { transports: ["websocket", "polling"] });
-    socket.on("connect", () => setConnected(true));
-    socket.on("disconnect", () => setConnected(false));
-    socket.on("alert", () => void refetch());
+    socket.on("connect", () => {
+      setConn("online");
+      // Events sent while the socket was down are gone, so the list on screen
+      // may be wrong. Never show "online" over it without asking again.
+      if (dropped) void refetch();
+      dropped = false;
+    });
+    const onDrop = () => {
+      dropped = true;
+      setConn("offline");
+    };
+    socket.on("disconnect", onDrop);
+    socket.on("connect_error", onDrop);
+    socket.on("alert", (e: BoardEvent) => {
+      if (e?.type === "alert_escalated" || e?.type === "device_offline") setEvents((prev) => [...prev, e].slice(-30));
+      void refetch();
+    });
     return () => {
       socket.close();
     };
@@ -194,360 +202,248 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   const urgentCount = openAlerts.filter((a) => isUrgent(a, patients[a.patientId])).length;
   const waitingCount = openAlerts.length - urgentCount;
   const sel = alerts.find((a) => a.id === selected) ?? null;
+  const viewed = viewing ? patients[viewing] ?? null : null;
+  const panelOpen = sel != null || viewed != null;
+  const known = updatedAt != null;
+  const state: DataState = load !== "ready" ? load : conn === "online" ? "live" : conn;
+  const stale = state === "error" || state === "expired" || state === "offline";
+  const next = sorted.find((a) => isOpen(a) && a.acknowledgedAt == null && a.dispatchedAt == null);
+  const lastSeen = updatedAt ? hms(updatedAt) : "";
+  const deviceIssues = Object.fromEntries(events.filter((e) => e.type === "device_offline").map((e) => [e.patientId, e]));
+  const patientCount = Object.keys(patients).length;
+
+  function openAlert(id: string) {
+    setViewing(null);
+    setSelected(id);
+  }
+
+  function openPatient(id: string) {
+    setSelected(null);
+    setViewing(id);
+  }
+
+  function goTo(sectionId: string) {
+    if (panelOpen && !window.matchMedia("(min-width: 64em)").matches) closePanel();
+    requestAnimationFrame(() => document.getElementById(sectionId)?.scrollIntoView({ block: "start" }));
+  }
 
   async function act(fn: () => Promise<unknown>) {
     await fn();
     await refetch();
   }
 
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-border/70 bg-card/60 px-5 py-3 backdrop-blur">
-        <div className="flex items-center gap-2.5">
-          <Logo />
-          <div className="leading-tight">
-            <h1 className="font-semibold">PEEP · Điều phối</h1>
-            <p className="text-xs text-mutedfg">Bảng cấp cứu bệnh viện</p>
-          </div>
-        </div>
+  function closePanel() {
+    const row = selected ? `alert-${selected}` : `patient-${viewing}`;
+    setSelected(null);
+    setViewing(null);
+    // Return keyboard focus to the row the panel was opened from.
+    requestAnimationFrame(() => document.getElementById(row)?.focus());
+  }
 
-        <div className="ml-2 flex items-center gap-2">
-          <Stat tone="danger" label="Khẩn cấp" value={urgentCount} />
-          <Stat tone="warn" label="Đang chờ" value={waitingCount} />
-        </div>
-
-        <div className="ml-auto flex items-center gap-4">
-          <span className="hidden items-center gap-2 text-sm text-mutedfg sm:flex">
-            <span className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-ok" : "bg-danger"} ${connected ? "" : "animate-pulse"}`} aria-hidden />
-            {connected ? "Trực tuyến" : "Mất kết nối"}
-          </span>
-          <span className="hidden text-sm tnum text-mutedfg md:inline">{hms(now)}</span>
-          <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-xs text-mutedfg">{session.user.role}</span>
-          <button
-            onClick={onLogout}
-            className="h-9 rounded-xl border border-border px-3 text-sm outline-none hover:border-mutedfg focus-visible:ring-2 focus-visible:ring-accent/50"
-          >
-            Thoát
-          </button>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-          <p className="mb-3 px-1 text-sm text-mutedfg">
-            Hàng đợi cảnh báo, sắp theo mức khẩn và thời gian
-          </p>
-          <ul className="flex flex-col gap-2.5">
-            {sorted.map((a) => (
-              <AlertRow
-                key={a.id}
-                alert={a}
-                patient={patients[a.patientId]}
-                now={now}
-                selected={a.id === selected}
-                onSelect={() => setSelected(a.id)}
-              />
-            ))}
-            {sorted.length === 0 && (
-              <li className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center text-mutedfg">
-                Chưa có cảnh báo nào. Hàng đợi sẽ tự cập nhật khi có tín hiệu HELP.
-              </li>
-            )}
-          </ul>
-        </main>
-
-        <aside className="hidden w-[300px] shrink-0 overflow-y-auto border-l border-border/70 bg-card/40 lg:block xl:w-[460px]">
-          {sel ? (
-            <PatientPanel
-              key={sel.id}
-              token={token}
-              alert={sel}
-              patient={patients[sel.patientId]}
-              now={now}
-              onAck={() => act(() => ackAlert(token, sel.id))}
-              onDispatch={() => act(() => dispatchAlert(token, sel.id))}
-              onResolve={(o) => act(() => resolveAlert(token, sel.id, o))}
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-mutedfg">
-              <WaveGlyph />
-              <p className="mt-4 text-sm">Chọn một cảnh báo để xem bệnh nhân và tín hiệu cảm biến.</p>
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
+  const renderRows = (list: Alert[]) => (
+    <ul className="@container flex flex-col gap-3">
+      {list.map((a) => (
+        <AlertRow
+          key={a.id}
+          alert={a}
+          patient={patients[a.patientId]}
+          now={now}
+          selected={a.id === selected}
+          onSelect={() => openAlert(a.id)}
+        />
+      ))}
+    </ul>
   );
-}
-
-function AlertRow({
-  alert,
-  patient,
-  now,
-  selected,
-  onSelect,
-}: {
-  alert: Alert;
-  patient?: PatientProfile;
-  now: number;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const urgent = isUrgent(alert, patient);
-  const open = isOpen(alert);
-  const accent = urgent ? "before:bg-danger" : open ? "before:bg-warn" : "before:bg-border";
-  const name = patient?.displayName ?? alert.patientId;
 
   return (
-    <li>
-      <button
-        onClick={onSelect}
-        className={`relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border bg-card px-4 py-3.5 text-left outline-none transition-colors before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${accent} hover:border-mutedfg focus-visible:ring-2 focus-visible:ring-accent/50 ${
-          selected ? "border-accent ring-1 ring-accent/40" : "border-border"
-        } ${open ? "" : "opacity-60"}`}
-      >
-        <span
-          className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-semibold ${
-            urgent ? "bg-danger/15 text-danger" : "bg-raised text-mutedfg"
-          }`}
-          aria-hidden
-        >
-          {initials(name)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <span className="truncate font-semibold">{name}</span>
-            {urgent && (
-              <span className="rounded-md bg-danger/15 px-1.5 py-0.5 text-xs font-bold tracking-wide text-danger">KHẨN</span>
-            )}
-            {alert.repeatCount > 0 && (
-              <span className="rounded-md bg-raised px-1.5 py-0.5 text-xs tnum text-mutedfg">×{alert.repeatCount + 1}</span>
-            )}
-          </span>
-          <span className="mt-0.5 block truncate text-sm text-mutedfg">
-            {patientLocation(patient)} · {PATTERN_VI[patient?.helpPatternId ?? ""] ?? "HELP"}
-          </span>
-        </span>
-        <span className="shrink-0 text-right">
-          <span className="block text-2xl font-semibold tnum leading-none">{age(now - alert.createdAt)}</span>
-          <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-xs ${open ? "bg-raised text-mutedfg" : "bg-ok/15 text-ok"}`}>
-            {STATUS_VI[alert.status]}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function PatientPanel({
-  token,
-  alert,
-  patient,
-  now,
-  onAck,
-  onDispatch,
-  onResolve,
-}: {
-  token: string;
-  alert: Alert;
-  patient?: PatientProfile;
-  now: number;
-  onAck: () => void;
-  onDispatch: () => void;
-  onResolve: (o: AlertOutcome) => void;
-}) {
-  const open = isOpen(alert);
-  const urgent = isUrgent(alert, patient);
-  const name = patient?.displayName ?? alert.patientId;
-  const [signal, setSignal] = useState<PatientSignal | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    setSignal(null);
-    getSignal(token, alert.patientId).then((s) => live && setSignal(s)).catch(() => {});
-    return () => { live = false; };
-  }, [token, alert.patientId]);
-
-  const timeline: { label: string; at?: number }[] = [
-    { label: "Nhận tín hiệu HELP", at: alert.createdAt },
-    { label: "Gửi tới người chăm / bệnh viện", at: alert.deliveredAt },
-    { label: "Nhân viên xác nhận", at: alert.acknowledgedAt },
-    { label: "Điều xe cấp cứu", at: alert.dispatchedAt },
-    { label: "Đã xử lý", at: alert.resolvedAt },
-  ];
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-border/70 px-5 py-4">
-        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-full text-base font-semibold ${urgent ? "bg-danger/15 text-danger" : "bg-accent/12 text-accent"}`} aria-hidden>
-          {initials(name)}
-        </span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="truncate text-lg font-semibold">{name}</h2>
-            {urgent && <span className="rounded-md bg-danger/15 px-1.5 py-0.5 text-xs font-bold text-danger">KHẨN</span>}
-          </div>
-          <p className="truncate text-sm text-mutedfg">{patientLocation(patient)}</p>
-        </div>
-        <span className="ml-auto text-right">
-          <span className="block text-sm text-mutedfg">Thời gian</span>
-          <span className="block text-xl font-semibold tnum">{age(now - alert.createdAt)}</span>
-        </span>
+    <div className="flex min-h-full lg:h-full">
+      {/* Rail: 96px with visible labels. Phones use the top bar instead. */}
+      <div className="hidden w-24 shrink-0 flex-col items-center gap-6 bg-accent px-2 py-3 text-white md:sticky md:top-0 md:flex md:h-dvh">
+        <Logo bare />
+        <nav aria-label="Điều hướng" className="flex w-full flex-col gap-2">
+          <RailItem icon="queue" label="Cảnh báo" count={openAlerts.length} countLabel="đang mở" alerting={urgentCount > 0} onClick={() => goTo("alerts")} />
+          <RailItem icon="patients" label="Bệnh nhân" count={patientCount} countLabel="đang theo dõi" onClick={() => goTo("patients")} />
+        </nav>
+        <button type="button" onClick={onLogout} className={`mt-auto ${RAIL_BUTTON}`}>
+          <Icon name="exit" className="h-6 w-6" />
+          Thoát
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        {/* signal monitor — the sensor evidence behind the alert */}
-        <section className="rounded-2xl border border-border bg-bg/60 p-3">
-          <div className="mb-1 flex items-baseline justify-between px-1">
-            <h3 className="text-sm font-semibold">Tín hiệu cảm biến hàm</h3>
-            <span className="text-xs text-mutedfg">lực cắn 0–1 · mô phỏng</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
+          <span className="max-[359px]:hidden md:hidden"><Logo /></span>
+          <h1 className="text-xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
+          <DataChip state={state} />
+          <span className="hidden lg:inline"><Chip tone="brand">Bản thử nghiệm</Chip></span>
+          <div className="ml-auto flex items-center gap-3 sm:gap-4">
+            {updatedAt && <span className="tnum hidden text-sm text-mutedfg lg:inline">Cập nhật lúc {lastSeen}</span>}
+            <span className="hidden text-mutedfg md:inline">{ROLE_VI[session.user.role]}</span>
+            <span className="tnum hidden text-lg font-semibold md:inline">{hms(now)}</span>
+            <Button icon="refresh" busy={refreshing} onClick={() => void refetch()} className="max-md:min-w-12 max-md:px-0">
+              <span className="max-md:sr-only">Tải lại</span>
+            </Button>
+            <Button icon="exit" onClick={onLogout} className="min-w-12 px-0 md:hidden"><span className="sr-only">Thoát</span></Button>
           </div>
-          {signal ? (
-            <>
-              <SignalMonitor signal={signal} />
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-mutedfg">
-                <span className="flex items-center gap-1.5"><span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-accent text-[8px] font-bold text-bg">1</span>Cắn tạo HELP</span>
-                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-mutedfg" />Sự kiện khác</span>
-                <span className="flex items-center gap-1.5"><span className="h-0 w-3 border-t-2 border-dashed border-warn" />ngưỡng</span>
-                <span className="ml-auto">
-                  {signal.help.matched ? (
-                    <span className="font-medium text-accent">✓ Khớp mẫu {PATTERN_VI[signal.helpPatternId] ?? signal.helpPatternId}</span>
-                  ) : (
-                    <span>Không khớp mẫu</span>
-                  )}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div className="grid h-[170px] place-items-center text-sm text-mutedfg">Đang tải tín hiệu…</div>
-          )}
-        </section>
+        </header>
 
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-mutedfg">
-          <span className="rounded-md bg-accent/15 px-1.5 py-0.5 font-semibold text-accent">VNPT AI</span>
-          chọn mẫu HELP theo hồ sơ bệnh nhân để tránh báo giả.
+        {/* Spoken once per change, so a new urgent alert is not only visual. */}
+        <p className="sr-only" role="status">
+          {!stale && known && `${urgentCount} cảnh báo khẩn cấp, ${waitingCount} cảnh báo đang chờ`}
         </p>
 
-        {/* patient facts */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5">
-          <Fact label="Mức phụ thuộc" value={patient?.dependencyLevel === "high" ? "Cao" : "Thường"} tone={patient?.dependencyLevel === "high" ? "danger" : undefined} />
-          <Fact label="Trạng thái" value={STATUS_VI[alert.status]} />
-          <Fact label="Mẫu HELP" value={PATTERN_VI[patient?.helpPatternId ?? ""] ?? "—"} />
-          <Fact label="Mẫu hủy" value={PATTERN_VI[patient?.cancelPatternId ?? ""] ?? "—"} />
-          <Fact label="Bệnh lý" value={patient?.conditions.join(", ") || "—"} wide />
-          {alert.outcome && <Fact label="Kết quả" value={OUTCOME_VI[alert.outcome]} wide />}
-        </div>
+        <div className="flex flex-1 lg:min-h-0">
+          <main id="alerts" className={`min-w-0 flex-1 scroll-mt-20 p-4 sm:p-6 lg:overflow-y-auto ${panelOpen ? "hidden lg:block" : ""}`}>
+            <div className="mx-auto max-w-[1240px]">
+              <div className="mb-4 flex flex-col gap-3 empty:hidden">
+                {state === "expired" && (
+                  <ErrorNote action={<Button onClick={onLogout}>Đăng nhập lại</Button>}>
+                    Phiên đăng nhập đã hết hạn. {known ? `Danh sách dừng ở lúc ${lastSeen}.` : "Đăng nhập lại để xem cảnh báo."}
+                  </ErrorNote>
+                )}
+                {state === "error" && (
+                  <ErrorNote action={<Button icon="refresh" busy={refreshing} onClick={() => void refetch()}>Thử lại</Button>}>
+                    Không tải được danh sách cảnh báo. Trong lúc chờ, hãy gọi trực tiếp cho từng khoa. {known && `Màn hình đang giữ dữ liệu cũ, lúc ${lastSeen}.`}
+                  </ErrorNote>
+                )}
+                {state === "offline" && (
+                  <ErrorNote tone="warn">
+                    Mất kết nối trực tiếp, đang tự nối lại. Cảnh báo mới sẽ không tự hiện. Dữ liệu trên màn hình là lúc {lastSeen}.
+                  </ErrorNote>
+                )}
+                {lost.length > 0 && <LostNotice alerts={lost} patients={patients} onDismiss={() => setLost([])} />}
+              </div>
 
-        {/* alert timeline */}
-        <section className="mt-5">
-          <h3 className="mb-2 text-sm font-semibold">Diễn biến</h3>
-          <ol className="space-y-0">
-            {timeline.map((step, i) => {
-              const done = step.at != null;
-              return (
-                <li key={i} className="flex gap-3">
-                  <span className="flex flex-col items-center">
-                    <span className={`mt-1 h-2.5 w-2.5 rounded-full ${done ? "bg-accent" : "border border-border bg-transparent"}`} />
-                    {i < timeline.length - 1 && <span className={`w-px flex-1 ${done ? "bg-accent/40" : "bg-border"}`} />}
-                  </span>
-                  <span className={`pb-3 text-sm ${done ? "" : "text-mutedfg"}`}>
-                    {step.label}
-                    {done && <span className="ml-2 tnum text-xs text-mutedfg">{hms(step.at!)}</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-
-        {patient?.emergencyContacts.length ? (
-          <section className="mt-2">
-            <h3 className="mb-2 text-sm font-semibold">Liên hệ khẩn</h3>
-            <div className="space-y-1.5">
-              {patient.emergencyContacts.map((c, i) => (
-                <div key={i} className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-sm">
-                  <span>{c.name}</span>
-                  <a href={`tel:${c.phone}`} className="tnum text-accent">{c.phone}</a>
+              {load === "loading" ? (
+                <div className="flex flex-col gap-3" role="status">
+                  <span className="sr-only">Đang tải cảnh báo…</span>
+                  {[140, 92, 92].map((h, i) => (
+                    <div key={i} style={{ height: h }} className="animate-pulse rounded-xl border border-border bg-raised" />
+                  ))}
                 </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-      </div>
+              ) : (
+                <>
+                  <StatusBand
+                    tone={urgentCount > 0 ? (sel && isUrgent(sel, patients[sel.patientId]) ? "urgentOpen" : "urgent") : stale || !known || lost.length > 0 ? "unknown" : "calm"}
+                    title={
+                      !known
+                        ? "Chưa có dữ liệu cảnh báo"
+                        : urgentCount > 0
+                          ? `${urgentCount} cảnh báo khẩn cấp`
+                          : openAlerts.length > 0
+                            ? `${openAlerts.length} cảnh báo đang mở`
+                            : stale || lost.length > 0
+                              ? "Chưa xác nhận được tình hình"
+                              : "Không có cảnh báo đang mở"
+                    }
+                    detail={
+                      !known
+                        ? "Không thể biết có ai đang gọi hay không."
+                        : next
+                          ? `Chưa ai nhận: ${patients[next.patientId]?.displayName ?? next.patientId}, đã chờ ${elapsed(next, now)}`
+                          : openAlerts.length > 0
+                            ? "Mọi cảnh báo đang mở đều đã có người nhận."
+                            : stale
+                              ? `Lúc ${lastSeen} không có cảnh báo nào. Có thể đã có cảnh báo mới từ đó.`
+                              : lost.length > 0
+                                ? "Máy chủ không báo cảnh báo nào, nhưng có cảnh báo cũ chưa rõ kết quả."
+                                : `Đang theo dõi ${patientCount} bệnh nhân. Cảnh báo mới sẽ tự hiện tại đây.`
+                    }
+                    action={
+                      next && next.id !== selected ? (
+                        <button
+                          type="button"
+                          onClick={() => openAlert(next.id)}
+                          className="focus-ring-light inline-flex min-h-12 items-center gap-2 rounded-lg border border-control bg-white px-5 font-semibold text-fg transition-colors duration-150 hover:bg-raised"
+                        >
+                          Mở cảnh báo này <Icon name="chevron" />
+                        </button>
+                      ) : undefined
+                    }
+                    counts={[
+                      { label: "Khẩn cấp", value: known ? urgentCount : null },
+                      { label: "Đang chờ", value: known ? waitingCount : null },
+                      { label: "Đã đóng", value: known ? alerts.length - openAlerts.length : null },
+                    ]}
+                  />
 
-      {/* actions pinned to the bottom */}
-      <div className="border-t border-border/70 p-4">
-        {open ? (
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              {alert.status !== "acknowledged" && (
-                <button onClick={onAck} className="h-11 flex-1 rounded-xl bg-ok font-semibold text-bg outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ok/50">
-                  Đã nhận
-                </button>
+                  {openAlerts.length > 0 && (
+                    <section className="mt-7" aria-labelledby="open-title">
+                      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+                        <h2 id="open-title" className="text-xl font-semibold">Hàng đợi</h2>
+                        <p className="text-sm text-mutedfg">Khẩn cấp trước, rồi đến cảnh báo chờ lâu nhất</p>
+                      </div>
+                      {renderRows(sorted.filter(isOpen))}
+                    </section>
+                  )}
+
+                  {patientCount > 0 && (
+                    <section id="patients" className="mt-7 scroll-mt-6" aria-labelledby="patients-title">
+                      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+                        <h2 id="patients-title" className="text-xl font-semibold">Bệnh nhân đang theo dõi</h2>
+                        <p className="text-sm text-mutedfg">Mẫu gọi cứu do VNPT AI (mô phỏng) đề xuất</p>
+                      </div>
+                      <PatientList patients={Object.values(patients)} alerts={alerts} deviceIssues={deviceIssues} selected={viewing} onSelect={openPatient} />
+                    </section>
+                  )}
+
+                  {alerts.length > openAlerts.length && (
+                    <section className="mt-7" aria-labelledby="closed-title">
+                      <h2 id="closed-title" className="mb-3 text-xl font-semibold">Đã đóng</h2>
+                      {renderRows(sorted.filter((a) => !isOpen(a)))}
+                    </section>
+                  )}
+                </>
               )}
-              <button onClick={onDispatch} className="h-11 flex-1 rounded-xl bg-warn font-semibold text-bg outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-warn/50">
-                Điều xe cấp cứu
-              </button>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <ResolveBtn onClick={() => onResolve("real_emergency")}>Cấp cứu thật</ResolveBtn>
-              <ResolveBtn onClick={() => onResolve("false_alarm")}>Báo giả</ResolveBtn>
-              <ResolveBtn onClick={() => onResolve("test")}>Thử</ResolveBtn>
-            </div>
-          </div>
-        ) : (
-          <p className="rounded-xl bg-raised p-3 text-center text-sm text-mutedfg">Cảnh báo đã đóng.</p>
-        )}
-        <p className="mt-3 text-center text-xs text-mutedfg">PEEP không thay thế số cấp cứu 115.</p>
+          </main>
+
+          {/* Side panel from 1024px up; below that it takes the queue's place. */}
+          <aside
+            aria-label={sel ? "Chi tiết cảnh báo" : viewed ? "Hồ sơ bệnh nhân" : "Hoạt động"}
+            className={`w-full shrink-0 border-border bg-card lg:block lg:min-h-0 lg:w-[400px] lg:border-l xl:w-[460px] 2xl:w-[540px] ${panelOpen ? "" : "hidden"}`}
+          >
+            {sel ? (
+              <PatientPanel
+                key={sel.id}
+                token={token}
+                alert={sel}
+                patient={patients[sel.patientId]}
+                now={now}
+                urgentCount={urgentCount}
+                notice={
+                  load === "expired"
+                    ? "Phiên đăng nhập đã hết hạn. Quay lại hàng đợi để đăng nhập lại."
+                    : load === "error" || conn === "offline"
+                      ? `Mất kết nối. Thông tin này là lúc ${lastSeen}.`
+                      : null
+                }
+                onClose={closePanel}
+                onAck={() => act(() => ackAlert(token, sel.id))}
+                onDispatch={() => act(() => dispatchAlert(token, sel.id))}
+                onResolve={(o) => act(() => resolveAlert(token, sel.id, o))}
+              />
+            ) : viewed ? (
+              <PatientView key={viewed.id} token={token} patient={viewed} issue={deviceIssues[viewed.id]} urgentCount={urgentCount} onClose={closePanel} />
+            ) : (
+              <ActivityPanel alerts={alerts} events={events} patients={patients} />
+            )}
+          </aside>
+        </div>
       </div>
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone: "danger" | "warn" }) {
-  const c = tone === "danger" ? "text-danger" : "text-warn";
-  return (
-    <span className="flex items-center gap-2 rounded-xl border border-border bg-raised/60 px-3 py-1.5">
-      <span className={`text-xl font-semibold tnum ${c} ${tone === "danger" && value > 0 ? "animate-pulse" : ""}`}>{value}</span>
-      <span className="text-xs text-mutedfg">{label}</span>
-    </span>
-  );
-}
+const RAIL_BUTTON =
+  "focus-ring-light relative flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-colors duration-150 hover:bg-white/10";
 
-function Fact({ label, value, wide, tone }: { label: string; value: string; wide?: boolean; tone?: "danger" }) {
+function RailItem({ icon, label, count, countLabel, alerting, onClick }: { icon: IconName; label: string; count: number; countLabel: string; alerting?: boolean; onClick: () => void }) {
   return (
-    <div className={`rounded-xl border border-border bg-card px-3 py-2 ${wide ? "col-span-2" : ""}`}>
-      <dt className="text-xs text-mutedfg">{label}</dt>
-      <dd className={`mt-0.5 text-sm font-medium ${tone === "danger" ? "text-danger" : ""}`}>{value}</dd>
-    </div>
-  );
-}
-
-function ResolveBtn({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="h-10 rounded-xl border border-border px-1 text-xs outline-none hover:border-mutedfg focus-visible:ring-2 focus-visible:ring-accent/50"
-    >
-      {children}
+    <button type="button" onClick={onClick} aria-label={`${label}, ${count} ${countLabel}`} className={RAIL_BUTTON}>
+      <Icon name={icon} className="h-6 w-6" />
+      {label}
+      <span className={`tnum absolute right-2 top-1 grid h-6 min-w-6 place-items-center rounded-full px-1.5 ${alerting ? "bg-white text-danger" : "bg-accenth text-white"}`}>{count}</span>
     </button>
-  );
-}
-
-function Logo() {
-  return (
-    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent" aria-hidden>
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 12h3l2-6 4 13 3-9 2 4h6" />
-      </svg>
-    </span>
-  );
-}
-
-function WaveGlyph() {
-  return (
-    <svg viewBox="0 0 120 48" className="h-14 w-32 text-border" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 24h18l6-16 10 32 7-22 5 12h8l6-10 9 20 6-14 4 8h18" />
-    </svg>
   );
 }

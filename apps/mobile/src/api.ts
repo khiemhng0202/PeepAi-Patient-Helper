@@ -36,7 +36,8 @@ export const DEMO_PATIENTS = [
 async function post<T>(path: string, token: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    // Fastify rejects an empty body that is declared as JSON (400).
+    headers: { ...(body ? { "content-type": "application/json" } : {}), authorization: `Bearer ${token}` },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`${res.status}`);
