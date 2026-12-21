@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Alert, AlertOutcome, PatientProfile } from "@peep/types";
 import { getSignal, type PatientSignal } from "./api.ts";
 import { CloseDialog, DispatchDialog } from "./dialogs.tsx";
+import { EegSection } from "./EegMonitor.tsx";
 import { SignalMonitor } from "./SignalMonitor.tsx";
 import { CONDITION_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
 import { StatusChip, deviceText, type BoardEvent } from "./overview.tsx";
@@ -199,6 +200,7 @@ export function PatientPanel({
         </section>
         {patient && <Profile patient={patient} />}
         <Technical token={token} patientId={alert.patientId} patient={patient} />
+        <EegSection />
         <p className="mt-6 text-sm text-mutedfg">PEEP không thay thế số cấp cứu 115.</p>
       </div>
 
@@ -249,6 +251,7 @@ export function PatientView({ token, patient, issue, urgentCount, onClose }: { t
         <Contacts patient={patient} />
         <Profile patient={patient} />
         <Technical token={token} patientId={patient.id} patient={patient} />
+        <EegSection />
       </div>
     </div>
   );
