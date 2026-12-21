@@ -1,0 +1,20 @@
+# Postgres for the backend (M2). The backend service is added when M2 lands.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: peep
+      POSTGRES_PASSWORD: peep
+      POSTGRES_DB: peep
+    ports:
+      - "5432:5432"
+    volumes:
+      - peep_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peep"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  peep_db:

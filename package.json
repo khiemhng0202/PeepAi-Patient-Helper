@@ -1,0 +1,19 @@
+{
+  "name": "peep",
+  "version": "0.0.0",
+  "private": true,
+  "description": "PEEP: hands-free HELP alert for patients who cannot speak or use their hands",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "demo": "node --experimental-strip-types packages/core/scripts/demo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

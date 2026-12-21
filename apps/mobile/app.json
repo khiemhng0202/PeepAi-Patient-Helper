@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "PEEP",
+    "slug": "peep",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "peep",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0F172A",
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "newArchEnabled": true
+  }
+}
