@@ -1,4 +1,15 @@
-import type { Alert, AlertOutcome, PatientProfile, Role, SensorSample } from "@peep/types";
+import type {
+  Alert,
+  AlertOutcome,
+  CareCategory,
+  DependencyLevel,
+  Fatigue,
+  JawControl,
+  LocationType,
+  PatientProfile,
+  Role,
+  SensorSample,
+} from "@peep/types";
 
 export interface SignalEvent {
   kind: "bite" | "hold";
@@ -59,3 +70,18 @@ export const resolveAlert = (token: string, id: string, outcome: AlertOutcome) =
   req<Alert>(`/alerts/${id}/resolve`, token, { method: "POST", body: JSON.stringify({ outcome }) });
 export const getSignal = (token: string, patientId: string) =>
   req<PatientSignal>(`/patients/${patientId}/signal`, token);
+
+export interface NewPatientInput {
+  displayName: string;
+  careCategory: CareCategory;
+  dependencyLevel: DependencyLevel;
+  locationType: LocationType;
+  involuntaryJawActivity: boolean;
+  jawControl: JawControl;
+  fatigue: Fatigue;
+  conditions: string[];
+  location: { ward?: string; room?: string; address?: string };
+}
+
+export const createPatient = (token: string, input: NewPatientInput) =>
+  req<PatientProfile>("/patients", token, { method: "POST", body: JSON.stringify(input) });

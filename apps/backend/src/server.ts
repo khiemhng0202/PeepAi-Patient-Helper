@@ -1,7 +1,26 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import type { AlertOutcome, Role, SensorHealth } from "@peep/types";
-import { deriveConfig, detect, generateDeliberate, generateScenario, getPreset, type ScenarioName } from "@peep/core";
+import type {
+  AlertOutcome,
+  CareCategory,
+  DependencyLevel,
+  Fatigue,
+  JawControl,
+  LocationType,
+  PatientProfile,
+  Role,
+  SensorHealth,
+} from "@peep/types";
+import {
+  defaultCalibration,
+  deriveConfig,
+  detect,
+  generateDeliberate,
+  generateScenario,
+  getPreset,
+  recommendPattern,
+  type ScenarioName,
+} from "@peep/core";
 import type { AlertService } from "./domain/alert-service.ts";
 import type { Repository } from "./domain/ports.ts";
 import { login, verify, type AuthUser } from "./auth.ts";
@@ -44,6 +63,47 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
   app.get("/patients", { preHandler: requireRole("dispatcher", "nurse", "doctor") }, async () =>
     deps.repo.listPatients(),
   );
+
+  // Add a patient to the roster. VNPT AI picks the HELP/cancel pattern from the
+  // profile; the pattern still needs clinician approval before it goes live.
+  app.post("/patients", { preHandler: requireRole("dispatcher", "nurse", "doctor") }, async (req, reply) => {
+    const b = (req.body ?? {}) as {
+      displayName?: string;
+      careCategory?: CareCategory;
+      dependencyLevel?: DependencyLevel;
+      locationType?: LocationType;
+      conditions?: string[];
+      involuntaryJawActivity?: boolean;
+      jawControl?: JawControl;
+      fatigue?: Fatigue;
+      location?: { ward?: string; room?: string; address?: string };
+      emergencyContacts?: { name: string; phone: string }[];
+    };
+    if (!b.displayName?.trim()) return reply.code(400).send({ error: "displayName required" });
+    const patient: PatientProfile = {
+      id: `p-${crypto.randomUUID().slice(0, 8)}`,
+      displayName: b.displayName.trim(),
+      careCategory: b.careCategory ?? "rehab",
+      dependencyLevel: b.dependencyLevel ?? "standard",
+      locationType: b.locationType ?? "ward",
+      conditions: b.conditions ?? [],
+      involuntaryJawActivity: b.involuntaryJawActivity ?? false,
+      jawControl: b.jawControl ?? "normal",
+      fatigue: b.fatigue ?? "normal",
+      hospitalId: "h-1",
+      caregiverIds: ["u-care1"],
+      emergencyContacts: b.emergencyContacts ?? [],
+      location: b.location ?? {},
+      helpPatternId: "",
+      cancelPatternId: "",
+      calibration: defaultCalibration(),
+    };
+    const s = recommendPattern(patient);
+    patient.helpPatternId = s.helpPatternId;
+    patient.cancelPatternId = s.cancelPatternId;
+    deps.repo.addPatient(patient);
+    return reply.code(201).send(patient);
+  });
 
   app.get("/alerts", { preHandler: requireRole("dispatcher", "nurse", "doctor") }, async () =>
     deps.repo.listAlerts(),
@@ -96,7 +156,14 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     const patient = deps.repo.getPatient(id);
     if (!patient) return reply.code(404).send({ error: "unknown patient" });
     const help = getPreset(patient.helpPatternId);
-    const samples = generateDeliberate(help);
+    // On the dashboard monitor a calm patient reads as a flat idle baseline with
+    // no spikes; the bite pattern only shows while they are calling. The patient
+    // and caregiver apps always get the gesture, since they illustrate the
+    // patient's own pattern.
+    const role = userOf(req).role;
+    const teaching = role === "patient" || role === "family_caregiver";
+    const calling = !!deps.repo.getOpenAlertForPatient(id);
+    const samples = teaching || calling ? generateDeliberate(help) : generateScenario("idle", { durationMs: 6000 });
     const cfg = deriveConfig(patient.calibration);
     const res = detect(samples, cfg, help, getPreset(patient.cancelPatternId));
     return {
@@ -109,6 +176,7 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
       samples,
       events: res.events,
       help: res.help,
+      calling,
     };
   });
 

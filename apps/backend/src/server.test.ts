@@ -33,7 +33,7 @@ test("login rejects bad credentials and issues a token for a known user", async 
   await instance.close();
 });
 
-test("the alert queue is protected and the patient list seeds three demo patients", async () => {
+test("the alert queue is protected and the patient list seeds the demo patients", async () => {
   const { instance } = await app();
   const anon = await instance.inject({ method: "GET", url: "/alerts" });
   assert.equal(anon.statusCode, 401);
@@ -41,7 +41,7 @@ test("the alert queue is protected and the patient list seeds three demo patient
   const t = await token(instance, "disp1");
   const patients = await instance.inject({ method: "GET", url: "/patients", headers: { authorization: `Bearer ${t}` } });
   assert.equal(patients.statusCode, 200);
-  assert.equal(JSON.parse(patients.body).length, 3);
+  assert.equal(JSON.parse(patients.body).length, 8);
   await instance.close();
 });
 
@@ -94,20 +94,51 @@ test("/simulate runs the real detector: a double bite calls for help, chewing do
   await instance.close();
 });
 
-test("/signal returns the patient's HELP trace with detected events and a match", async () => {
+test("/signal: a calm patient is a flat idle baseline; a calling patient shows the HELP spikes", async () => {
   const { instance } = await app();
   const dispT = await token(instance, "disp1");
-  const res = await instance.inject({
-    method: "GET",
-    url: "/patients/p-ward-204/signal",
+  const patT = await token(instance, "pat1");
+
+  // Calm (no open alert): flat baseline, no spikes, no match.
+  const calm = JSON.parse((await instance.inject({ method: "GET", url: "/patients/p-ward-208/signal", headers: { authorization: `Bearer ${dispT}` } })).body);
+  assert.ok(calm.samples.length > 0);
+  assert.equal(calm.events.length, 0);
+  assert.equal(calm.help.matched, false);
+  assert.ok(calm.amplitudeThreshold > 0);
+
+  // Calling (open alert): the bite pattern with a match.
+  await instance.inject({ method: "POST", url: "/patients/p-ward-204/help", headers: { authorization: `Bearer ${patT}` } });
+  const calling = JSON.parse((await instance.inject({ method: "GET", url: "/patients/p-ward-204/signal", headers: { authorization: `Bearer ${dispT}` } })).body);
+  assert.ok(calling.events.length >= 2);
+  assert.equal(calling.help.matched, true);
+
+  // The patient app always gets its own gesture, even without an alert.
+  const teach = JSON.parse((await instance.inject({ method: "GET", url: "/patients/p-ward-211/signal", headers: { authorization: `Bearer ${patT}` } })).body);
+  assert.ok(teach.events.length >= 2);
+  await instance.close();
+});
+
+test("POST /patients adds a patient; VNPT AI assigns the pattern", async () => {
+  const { instance } = await app();
+  const dispT = await token(instance, "disp1");
+  const created = await instance.inject({
+    method: "POST",
+    url: "/patients",
     headers: { authorization: `Bearer ${dispT}` },
+    payload: { displayName: "Ngô Thị K", careCategory: "rehab", dependencyLevel: "high", involuntaryJawActivity: true, location: { ward: "4", room: "402" } },
   });
-  assert.equal(res.statusCode, 200);
-  const body = JSON.parse(res.body);
-  assert.ok(body.samples.length > 0);
-  assert.ok(body.events.length >= 2); // double bite => at least two events
-  assert.equal(body.help.matched, true);
-  assert.ok(body.amplitudeThreshold > 0);
+  assert.equal(created.statusCode, 201);
+  const p = JSON.parse(created.body);
+  assert.equal(p.careCategory, "rehab");
+  assert.equal(p.helpPatternId, "bite_pause_bite"); // involuntary jaw => bite-pause-bite
+
+  const list = JSON.parse((await instance.inject({ method: "GET", url: "/patients", headers: { authorization: `Bearer ${dispT}` } })).body);
+  assert.equal(list.length, 9);
+
+  // a family caregiver cannot add patients
+  const careT = await token(instance, "care1");
+  const denied = await instance.inject({ method: "POST", url: "/patients", headers: { authorization: `Bearer ${careT}` }, payload: { displayName: "x" } });
+  assert.equal(denied.statusCode, 403);
   await instance.close();
 });
 

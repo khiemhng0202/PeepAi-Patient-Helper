@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a4425f48-c944-4d32-95c5-74832edcef68",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/architecture-peep-runtime-20261221-190130/candidate.json",
+  "output": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/architecture-peep-runtime-20261221-190130/peep-runtime.html",
+  "specification": {
+    "sha256": "17558e432608b58c3549721647aef5871ec5d7347df71aed8a4c06cfa82a083a",
+    "bytes": 6328
+  },
+  "artifact": {
+    "sha256": "4922d4e1e2559f049a8a9058470a0c4d75221be4485dfc0ada776a4497d5d98f",
+    "bytes": 1231820
+  }
+}

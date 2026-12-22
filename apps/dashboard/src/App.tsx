@@ -11,10 +11,11 @@ import {
   resolveAlert,
   type Session,
 } from "./api.ts";
-import { PATTERN_HOW, PATTERN_VI, ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
+import { ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
+import { AddPatient } from "./addpatient.tsx";
 import { PatientPanel, PatientView } from "./panel.tsx";
-import { Button, Chip, ErrorNote, Icon, Logo, PatternGlyph, type IconName } from "./ui.tsx";
+import { Button, Chip, ErrorNote, Icon, Logo, type IconName } from "./ui.tsx";
 
 function useClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -66,32 +67,30 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
 
   return (
     <main className="grid min-h-full lg:grid-cols-[1.1fr_1fr]">
-      <div className="flex flex-col bg-accent p-6 text-white max-lg:hidden lg:p-14">
-        <p className="flex items-center gap-3 text-xl font-bold"><Logo bare /> PEEP AI</p>
-        <div className="my-auto max-w-lg">
-          <p className="text-[2.5rem] font-bold leading-[1.15] tracking-[-0.02em]">Gọi cứu khi không thể nói hay dùng tay.</p>
-          <p className="mt-4 text-lg text-white/85">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
-          <ul className="mt-10 space-y-4">
-            {["double_bite", "bite_pause_bite", "long_clench"].map((id) => (
-              <li key={id} className="flex items-center gap-4">
-                <PatternGlyph id={id} dark />
-                <span>
-                  <span className="block font-semibold">{PATTERN_VI[id]}</span>
-                  <span className="block text-white/80">{PATTERN_HOW[id]}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+      <div className="relative flex flex-col justify-between overflow-hidden p-6 text-white max-lg:hidden lg:p-14">
+        <img
+          src="/nurse-care.jpg"
+          alt="Điều dưỡng đặt tay lên vai một bệnh nhân lớn tuổi"
+          className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
+        />
+        {/* brand-teal darkening so the white wordmark and headline stay legible */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#06252d]/92 via-[#0a3a44]/50 to-[#06252d]/70" />
+        <p className="relative flex items-center gap-3">
+          <Logo bare />
+          <span className="font-title text-4xl leading-none tracking-wide">PEEP AI</span>
+        </p>
+        <div className="relative max-w-lg">
+          <p className="font-headline text-[3rem] font-bold leading-[1.1] tracking-[-0.01em]">Gọi cứu khi không thể nói hay dùng tay.</p>
+          <p className="mt-4 text-lg text-white/90">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
+          <p className="mt-8 text-sm text-white/75">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
         </div>
-        <p className="font-medium">Mỗi tín hiệu lặng lẽ đều xứng đáng được đáp lại.</p>
-        <p className="mt-1 text-white/80">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
       </div>
       <div className="flex items-center justify-center p-4 sm:p-6">
         <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-border bg-card p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <Logo />
             <div>
-              <h1 className="text-2xl font-bold leading-tight">PEEP AI</h1>
+              <h1 className="font-title text-3xl leading-tight tracking-wide">PEEP AI</h1>
               <p className="text-base text-mutedfg">Bảng điều phối bệnh viện</p>
             </div>
           </div>
@@ -273,7 +272,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
           <span className="max-[359px]:hidden md:hidden"><Logo /></span>
-          <h1 className="text-xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
+          <h1 className="font-headline text-2xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
           <DataChip state={state} />
           <span className="hidden lg:inline"><Chip tone="brand">Bản thử nghiệm</Chip></span>
           <div className="ml-auto flex items-center gap-3 sm:gap-4">
@@ -383,6 +382,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                         <h2 id="patients-title" className="text-xl font-semibold">Bệnh nhân đang theo dõi</h2>
                         <p className="text-sm text-mutedfg">Mẫu gọi cứu do VNPT AI (mô phỏng) đề xuất</p>
                       </div>
+                      <AddPatient token={token} onCreated={() => void refetch()} />
                       <PatientList patients={Object.values(patients)} alerts={alerts} deviceIssues={deviceIssues} selected={viewing} onSelect={openPatient} />
                     </section>
                   )}

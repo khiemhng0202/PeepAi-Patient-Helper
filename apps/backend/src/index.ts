@@ -43,6 +43,12 @@ async function main(): Promise<void> {
     console.log("PEEP_DEMO=1 → playing the scripted demo timeline.");
     playDemo(service);
   }
+
+  // Start with a few patients already calling, so their monitors show spikes.
+  if (process.env.PEEP_SEED_ALERTS === "1") {
+    for (const id of ["p-ward-215", "p-ward-204", "p-home-brux"]) service.onHelpDetected(id);
+    console.log("PEEP_SEED_ALERTS=1 → 3 cases need help (spiked monitors).");
+  }
 }
 
 main().catch((err) => {

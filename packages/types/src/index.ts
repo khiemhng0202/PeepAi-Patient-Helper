@@ -66,9 +66,13 @@ export type DependencyLevel = "high" | "standard";
 export type JawControl = "low" | "normal";
 export type Fatigue = "high" | "normal";
 
+/** Broad care group: patients recovering (rehab) vs persistent coma/disability. */
+export type CareCategory = "rehab" | "coma_disability";
+
 export interface PatientProfile {
   id: string;
   displayName: string; // synthetic only
+  careCategory?: CareCategory;
   dependencyLevel: DependencyLevel;
   locationType: LocationType;
   conditions: string[];

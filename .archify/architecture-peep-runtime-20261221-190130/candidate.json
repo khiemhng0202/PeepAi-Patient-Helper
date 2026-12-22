@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PEEP runtime architecture",
+    "locale": "en",
+    "output": "peep-runtime.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    {
+      "id": "mobile",
+      "type": "frontend",
+      "label": "Mobile app",
+      "sublabel": "Patient + caregiver (Expo)",
+      "icon": "mobile",
+      "detail": "React Native/Expo app. Patient screen fires a HELP gesture and the cancel gesture; caregiver screen lists linked alerts and acknowledges. Talks to the API over REST (fetch)."
+    },
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Hospital dashboard",
+      "sublabel": "Dispatcher · nurse · doctor",
+      "detail": "React + Vite board. Loads alerts/patients over REST, subscribes to the Socket.IO hub, and refetches on every pushed alert event."
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Fastify API",
+      "sublabel": "REST routes + CORS",
+      "detail": "apps/backend/src/server.ts. Routes for auth, patients, alerts, simulate/signal, and alert actions. Every protected route runs a requireRole preHandler."
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Auth / RBAC",
+      "sublabel": "JWT + role guards",
+      "detail": "apps/backend/src/auth.ts. Mock accounts issue a 12h JWT; requireRole(...) enforces role per route (401/403). Real VNPT login lands later."
+    },
+    {
+      "id": "detector",
+      "type": "backend",
+      "label": "Detector (@peep/core)",
+      "sublabel": "Jaw signal → pattern",
+      "detail": "packages/core/src/detector.ts. Pure: samples → bite/hold events via amplitude hysteresis → match the patient's HELP pattern. Chewing/talking produce events but no match."
+    },
+    {
+      "id": "service",
+      "type": "backend",
+      "label": "AlertService",
+      "sublabel": "Alert lifecycle",
+      "detail": "apps/backend/src/domain/alert-service.ts. Create/coalesce, deliver, escalate, cancel within the retract window, ack/dispatch/resolve, device-health, and audit. Depends only on ports."
+    },
+    {
+      "id": "hub",
+      "type": "messagebus",
+      "label": "Socket.IO hub",
+      "sublabel": "Realtime fan-out",
+      "detail": "apps/backend/src/adapters/socket-hub.ts. Broadcasts every alert event to all connected dashboards (per-ward rooms are a later step)."
+    },
+    {
+      "id": "notifier",
+      "type": "external",
+      "label": "Push / SMS",
+      "sublabel": "Expo push, SMS fallback (stub)",
+      "detail": "apps/backend/src/adapters/notify.ts. v1 LoggingNotifier records push/SMS instead of sending; real Expo push + SMS fallback land later."
+    },
+    {
+      "id": "repo",
+      "type": "database",
+      "label": "In-memory store",
+      "sublabel": "Patients · alerts · audit",
+      "detail": "apps/backend/src/adapters/memory.ts. InMemoryRepository behind the Repository port, seeded with demo patients. The only store wired in v1."
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "Drizzle schema · planned (M2)",
+      "detail": "docker-compose.yml + apps/backend/src/adapters/schema.ts. The persisted data model is declared with Drizzle but not wired; no PgRepository runs yet."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Backend (Fastify process)",
+      "wraps": ["api", "auth", "detector", "service", "hub", "repo"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "help",
+      "from": "mobile",
+      "to": "api",
+      "label": "HELP gesture → POST /simulate",
+      "variant": "emphasis",
+      "detail": "Patient also POSTs /cancel; caregiver GETs /caregiver/alerts and POSTs ack. /simulate runs a scenario through the real detector."
+    },
+    {
+      "id": "verify",
+      "from": "api",
+      "to": "auth",
+      "label": "verify JWT + role",
+      "variant": "security"
+    },
+    {
+      "id": "detect",
+      "from": "api",
+      "to": "detector",
+      "label": "run patient's HELP pattern",
+      "detail": "server.ts calls detect() with the patient's pattern + calibration; only a recognised HELP match proceeds to the service."
+    },
+    {
+      "id": "fire",
+      "from": "api",
+      "to": "service",
+      "label": "onHelpDetected (on match)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "store",
+      "from": "service",
+      "to": "repo",
+      "label": "save alert / read patient",
+      "variant": "emphasis"
+    },
+    {
+      "id": "push",
+      "from": "service",
+      "to": "notifier",
+      "label": "notify caregiver / dispatcher"
+    },
+    {
+      "id": "emit",
+      "from": "service",
+      "to": "hub",
+      "label": "broadcast alert event"
+    },
+    {
+      "id": "rt",
+      "from": "hub",
+      "to": "dashboard",
+      "label": "realtime alert",
+      "variant": "dashed"
+    },
+    {
+      "id": "rest",
+      "from": "dashboard",
+      "to": "api",
+      "label": "REST: alerts, ack, dispatch, resolve"
+    },
+    {
+      "id": "pushapp",
+      "from": "notifier",
+      "to": "mobile",
+      "label": "push to caregiver app",
+      "variant": "dashed"
+    },
+    {
+      "id": "swap",
+      "from": "repo",
+      "to": "pg",
+      "label": "M2: swap to PgRepository",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Only HELP fires an alert",
+      "items": [
+        "The detector runs the patient's own HELP pattern; chewing or talking makes events but no match.",
+        "An alert is created only when the pattern matches on /simulate (or an explicit /help)."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Retract window & escalation",
+      "items": [
+        "The patient can cancel within the provisional window (10s default) → marked false alarm.",
+        "High-dependency patients page caregiver + dispatcher at once; standard patients page the caregiver, then escalate to dispatcher after a timeout."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Storage & realtime",
+      "items": [
+        "v1 runs on the in-memory store; the Postgres/Drizzle schema is declared for M2 but not wired.",
+        "Dashboards update over Socket.IO; each pushed event triggers a REST refetch."
+      ]
+    }
+  ]
+}

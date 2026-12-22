@@ -14,6 +14,7 @@ export interface Scheduler {
 export interface Repository {
   getPatient(id: string): PatientProfile | undefined;
   listPatients(): PatientProfile[];
+  addPatient(p: PatientProfile): void;
   saveAlert(a: Alert): void;
   getAlert(id: string): Alert | undefined;
   getOpenAlertForPatient(patientId: string): Alert | undefined;

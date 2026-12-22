@@ -31,6 +31,11 @@ export const DEMO_PATIENTS = [
   { id: "p-ward-204", name: "Nguyễn Thị A", help: "Cắn hai lần", where: "Phòng 204 · Khoa 3" },
   { id: "p-home-brux", name: "Trần Văn B", help: "Cắn – dừng – cắn", where: "Quận 3, TP.HCM" },
   { id: "p-ward-211", name: "Lê Thị C", help: "Cắn – dừng – cắn", where: "Phòng 211 · Khoa 3" },
+  { id: "p-icu-301", name: "Phạm Văn D", help: "Cắn hai lần", where: "Phòng 301 · Hồi sức" },
+  { id: "p-home-eld", name: "Võ Thị E", help: "Cắn hai lần", where: "Quận 7, TP.HCM" },
+  { id: "p-ward-208", name: "Đặng Văn F", help: "Cắn hai lần", where: "Phòng 208 · Khoa 2" },
+  { id: "p-home-frail", name: "Bùi Thị G", help: "Cắn – dừng – cắn", where: "Gò Vấp, TP.HCM" },
+  { id: "p-ward-215", name: "Hoàng Văn H", help: "Cắn – dừng – cắn", where: "Phòng 215 · Thần kinh" },
 ];
 
 async function post<T>(path: string, token: string, body?: unknown): Promise<T> {
