@@ -14,7 +14,8 @@ interface Turn {
 }
 
 const STARTERS = ["Ai đang cần giúp?", "Nếu không ai nhận thì sao?", "Bản bàn giao ca lấy từ đâu?"];
-const SOURCE: Record<ChatReply["source"] | "board", string> = {
+/** Small talk carries no source label. */
+const SOURCE: Partial<Record<ChatReply["source"] | "board", string>> = {
   board: "Từ bảng điều phối",
   faq: "Theo hướng dẫn PEEP",
   model: "AI trả lời, dựa trên hướng dẫn PEEP",
@@ -89,7 +90,7 @@ export function ChatBox({ id, chat }: { id: string; chat: Ask }) {
               {t.a ? (
                 <div className={`max-w-[92%] self-start rounded-lg border px-3 py-2 ${t.a.source === "guard" ? "border-warn/40 bg-warnsoft" : "border-border bg-raised"}`}>
                   <p className="whitespace-pre-line">{t.a.answer}</p>
-                  <p className="mt-2"><Chip tone={t.a.source === "guard" ? "warn" : "neutral"}>{SOURCE[t.a.source]}</Chip></p>
+                  {SOURCE[t.a.source] && <p className="mt-2"><Chip tone={t.a.source === "guard" ? "warn" : "neutral"}>{SOURCE[t.a.source]}</Chip></p>}
                 </div>
               ) : t.failed ? (
                 <ErrorNote>Chưa gửi được câu hỏi. Kiểm tra kết nối rồi hỏi lại.</ErrorNote>

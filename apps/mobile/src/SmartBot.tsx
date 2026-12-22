@@ -122,7 +122,7 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
     setBusy(true);
     try {
       const r = await askPeep(token, q);
-      setThread((prev) => [...prev, { role: "bot", text: r.answer, guard: r.source === "guard", src: r.source === "guard" ? t.askOutOfScope : r.source === "model" ? t.askFromModel : t.askFromGuide }]);
+      setThread((prev) => [...prev, { role: "bot", text: r.answer, guard: r.source === "guard", src: r.source === "guard" ? t.askOutOfScope : r.source === "model" ? t.askFromModel : r.source === "talk" ? undefined : t.askFromGuide }]);
     } catch {
       setThread((prev) => [...prev, { role: "bot", text: t.askFailed, guard: true }]);
     } finally {

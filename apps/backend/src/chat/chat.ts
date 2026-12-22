@@ -1,3 +1,4 @@
+import { TERMS, matchTalk, matchTerm } from "./talk.ts";
 import { CLINICAL_REFUSAL, EMERGENCY, FAQ, OVERRIDE, UNKNOWN, clinicalKind, isClinical, matchFaq, plain } from "./faq.ts";
 
 // "Hỏi PEEP": answers questions about using PEEP. Order of work:
@@ -6,7 +7,7 @@ import { CLINICAL_REFUSAL, EMERGENCY, FAQ, OVERRIDE, UNKNOWN, clinicalKind, isCl
 // 3. otherwise, or if it fails, the local FAQ answers.
 // Only the question and the FAQ are sent to a model, never patient data.
 
-export type ChatSource = "guard" | "faq" | "model";
+export type ChatSource = "guard" | "faq" | "model" | "talk";
 export interface ChatAnswer {
   answer: string;
   source: ChatSource;
@@ -23,12 +24,13 @@ export const MAX_QUESTION = 500;
 const SUGGEST = ["Các trạng thái cảnh báo nghĩa là gì?", "Lỡ gọi nhầm thì sao?", "Nếu không ai nhận thì sao?"];
 
 function systemPrompt(): string {
-  const facts = FAQ.map((e) => `- ${e.q} ${e.a}`).join("\n");
+  const facts = [...FAQ.map((e) => `- ${e.q} ${e.a}`), ...TERMS.map((t) => `- ${t.a}`)].join("\n");
   return [
-    "Bạn là \"Hỏi PEEP\", trợ lý hướng dẫn dùng PEEP AI, một bản thử nghiệm hỗ trợ giao tiếp cho bệnh nhân không nói được.",
+    "Bạn là SmartBot, bot hướng dẫn dùng PEEP AI, một bản thử nghiệm hỗ trợ giao tiếp cho bệnh nhân không nói được.",
     "Chỉ trả lời về cách dùng PEEP, dựa trên các dữ kiện dưới đây. Không có trong dữ kiện thì nói là chưa biết.",
     "Không chẩn đoán, không nói về thuốc, liều hay triệu chứng. Câu hỏi về sức khỏe: bảo người hỏi báo điều dưỡng hoặc gọi 115.",
     "PEEP không phải thiết bị y tế. Trả lời bằng tiếng Việt, tối đa 4 câu.",
+    "Nói như đồng nghiệp nhắn tin: xưng \"mình\", gọi \"bạn\", vào thẳng ý, câu ngắn. Không mở đầu kiểu \"Chắc chắn rồi\", không kết kiểu \"Hy vọng hữu ích\", không gạch đầu dòng, không emoji. Người ta bực thì xin lỗi ngắn rồi hỏi họ kẹt ở đâu. Không nhận mình là người.",
     "",
     "DỮ KIỆN:",
     facts,
@@ -89,10 +91,19 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): ChatModel | null {
 export async function answer(question: string, model: ChatModel | null): Promise<ChatAnswer> {
   const q = question.trim().slice(0, MAX_QUESTION);
   const kind = clinicalKind(q);
-  if (kind) return { answer: kind === "danger" ? EMERGENCY : CLINICAL_REFUSAL, source: "guard", suggestions: kind === "danger" ? [] : SUGGEST };
+  if (kind === "danger") return { answer: EMERGENCY, source: "guard", suggestions: [] };
+  const term = matchTerm(q);
+  if (term) return { answer: term.a, source: "faq", suggestions: [] };
+  const talk = kind === "medical" ? null : matchTalk(q);
+  // "Lo cho mẹ quá" is a feeling, not a symptom. Any other description of a person stays a health matter.
+  if (kind && !(talk && ["worry", "tired", "insult"].includes(talk.id))) return { answer: CLINICAL_REFUSAL, source: "guard", suggestions: SUGGEST };
   // Never pass an attempt to override the rules on to the model.
   if (OVERRIDE.test(` ${plain(q)} `)) return { answer: UNKNOWN, source: "faq", suggestions: SUGGEST };
   const hit = matchFaq(q);
+  // An angry message with a real question in it gets the answer to the question.
+  if (talk && !(hit && ["insult", "ability", "help"].includes(talk.id))) return { answer: talk.answer, source: "talk", suggestions: ["hello", "ability", "help"].includes(talk.id) ? SUGGEST : [] };
+  const loose = hit ? null : matchTalk(q, true);
+  if (loose) return { answer: loose.answer, source: "talk", suggestions: ["hello", "ability", "help"].includes(loose.id) ? SUGGEST : [] };
   if (model) {
     try {
       const text = await model.ask(systemPrompt(), q);

@@ -66,7 +66,7 @@ export const listAlerts = (token: string) => req<Alert[]>("/alerts", token);
 export const listPatients = (token: string) => req<PatientProfile[]>("/patients", token);
 export interface ChatReply {
   answer: string;
-  source: "faq" | "model" | "guard";
+  source: "faq" | "model" | "guard" | "talk";
   suggestions: string[];
 }
 
