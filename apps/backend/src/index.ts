@@ -5,6 +5,7 @@ import { InMemoryRepository, realClock, realScheduler } from "./adapters/memory.
 import { SocketHub } from "./adapters/socket-hub.ts";
 import { LoggingNotifier } from "./adapters/notify.ts";
 import { buildApp } from "./server.ts";
+import { socketStaffAllowed } from "./auth.ts";
 import { seed } from "./seed.ts";
 import { playDemo } from "./demo.ts";
 
@@ -34,6 +35,11 @@ async function main(): Promise<void> {
   await app.ready();
 
   const io = new SocketIOServer(app.server, { cors: { origin: true } });
+  // Only authenticated staff may receive the live alert feed.
+  io.use((socket, next) => {
+    const token = (socket.handshake.auth as { token?: string } | undefined)?.token;
+    return socketStaffAllowed(token, secret) ? next() : next(new Error("unauthorized"));
+  });
   hub.inner = new SocketHub(io);
 
   await app.listen({ port, host: "0.0.0.0" });

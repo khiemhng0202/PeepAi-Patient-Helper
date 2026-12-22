@@ -72,7 +72,7 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
           <Logo bare />
           <span className="font-title text-4xl leading-none tracking-wide">PEEP AI</span>
           <span className="text-3xl font-light text-white/40" aria-hidden>|</span>
-          <span className="inline-flex items-center rounded-lg bg-white/95 px-2.5 py-1.5" title="Hợp tác cùng VNPT AI">
+          <span className="inline-flex items-center" title="Hợp tác cùng VNPT AI">
             <img src="/vnpt-logo.svg" alt="VNPT AI" className="h-6 w-auto" />
           </span>
         </p>
@@ -164,7 +164,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   useEffect(() => {
     void refetch();
     let dropped = false;
-    const socket = io(API_URL, { transports: ["websocket", "polling"] });
+    const socket = io(API_URL, { transports: ["websocket", "polling"], auth: { token } });
     socket.on("connect", () => {
       setConn("online");
       // Events sent while the socket was down are gone, so the list on screen

@@ -1,4 +1,4 @@
-import type { Alert, Role, SensorSample } from "@peep/types";
+import type { Alert, CareCategory, DependencyLevel, Fatigue, JawControl, LocationType, PatientProfile, Role, SensorHealth, SensorSample } from "@peep/types";
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -83,8 +83,99 @@ export async function caregiverAlerts(token: string): Promise<Alert[]> {
   return res.json() as Promise<Alert[]>;
 }
 
-export async function getSignal(token: string, patientId: string): Promise<PatientSignal> {
-  const res = await fetch(`${API_URL}/patients/${patientId}/signal`, { headers: { authorization: `Bearer ${token}` } });
+export async function getSignal(token: string, patientId: string, view?: "live" | "pattern"): Promise<PatientSignal> {
+  const q = view ? `?view=${view}` : "";
+  const res = await fetch(`${API_URL}/patients/${patientId}/signal${q}`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<PatientSignal>;
 }
+
+// ---------- accounts, pairing, me ----------
+
+export type PatientWithHealth = PatientProfile & { sensorHealth: SensorHealth | null };
+
+export interface Account {
+  userId: string;
+  role: Role;
+  displayName: string;
+}
+export interface PatientMe {
+  account: Account;
+  patient: PatientWithHealth | null;
+}
+export interface CaregiverMe {
+  account: Account;
+  patients: PatientWithHealth[];
+}
+export interface AnsweredBy {
+  name?: string;
+  role?: Role;
+  at: number;
+}
+export interface MyAlert {
+  alert: Alert | null;
+  answeredBy: AnsweredBy | null;
+}
+
+/** A failed request. `field` points the caregiver form at the bad input. */
+export class ApiError extends Error {
+  status: number;
+  field?: string;
+  constructor(status: number, message: string, field?: string) {
+    super(message);
+    this.status = status;
+    this.field = field;
+  }
+}
+
+async function req<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  });
+  if (!res.ok) {
+    let message = `${res.status}`;
+    let field: string | undefined;
+    try {
+      const body = (await res.json()) as { error?: string; field?: string };
+      if (body.error) message = body.error;
+      field = body.field;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, message, field);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const register = (displayName: string, phone: string, password: string): Promise<Session> =>
+  req("/auth/register", { method: "POST", body: JSON.stringify({ displayName, phone, password }) });
+
+export const pair = (code: string): Promise<Session & { patient: PatientWithHealth }> =>
+  req("/auth/pair", { method: "POST", body: JSON.stringify({ code }) });
+
+export const me = (token: string): Promise<PatientMe | CaregiverMe> => req("/me", {}, token);
+export const myAlert = (token: string): Promise<MyAlert> => req("/me/alert", {}, token);
+export const callHelp = (token: string, patientId: string): Promise<Alert> =>
+  req(`/patients/${patientId}/help`, { method: "POST" }, token);
+export const pairCode = (token: string, patientId: string): Promise<{ code: string; expiresAt: number }> =>
+  req(`/caregiver/patients/${patientId}/pair-code`, { method: "POST" }, token);
+
+export interface NewPatientInput {
+  displayName: string;
+  careCategory?: CareCategory;
+  dependencyLevel?: DependencyLevel;
+  locationType?: LocationType;
+  conditions?: string[];
+  involuntaryJawActivity?: boolean;
+  jawControl?: JawControl;
+  fatigue?: Fatigue;
+  location?: { ward?: string; room?: string; address?: string };
+  emergencyContacts?: Contact[];
+}
+export const createCaregiverPatient = (token: string, input: NewPatientInput): Promise<PatientProfile> =>
+  req("/caregiver/patients", { method: "POST", body: JSON.stringify(input) }, token);

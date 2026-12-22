@@ -141,4 +141,6 @@ export const DEMO_PATIENTS: PatientProfile[] = [
 
 export function seed(repo: InMemoryRepository): void {
   for (const p of DEMO_PATIENTS) repo.addPatient(p);
+  // Demo patient device: the pat1 login reaches only p-ward-204.
+  repo.linkPatientUser("u-pat1", "p-ward-204");
 }
