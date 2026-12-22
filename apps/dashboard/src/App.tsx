@@ -256,7 +256,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   );
 
   return (
-    <div className="flex min-h-full lg:h-full">
+    <div className="relative flex min-h-full lg:h-dvh lg:overflow-hidden">
       {/* Rail: 96px with visible labels. Phones use the top bar instead. */}
       <div className="hidden w-24 shrink-0 flex-col items-center gap-6 bg-accent px-2 py-3 text-white md:sticky md:top-0 md:flex md:h-dvh">
         <Logo bare />
@@ -270,7 +270,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
         </button>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
         <header className="glass z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/50 px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
           <span className="max-[359px]:hidden md:hidden"><Logo /></span>
           <h1 className="text-2xl font-bold tracking-tight max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
