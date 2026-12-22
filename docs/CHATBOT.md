@@ -37,3 +37,19 @@ Sửa `FAQ` trong `apps/backend/src/chat/faq.ts`. Mỗi mục gồm:
 - `a`: câu trả lời.
 
 Chỉ viết về cách dùng sản phẩm. Không viết về bệnh hay cách xử trí. Chạy test bằng `pnpm --filter @peep/backend test`.
+
+## Các lựa chọn khác ngoài VNPT (khảo sát ngày 22/12/2026)
+
+Tất cả đều có API tương thích OpenAI, nên chỉ cần đặt biến môi trường, không sửa code. Tên mô hình cần thử lại bằng một câu hỏi trước khi demo.
+
+| Nhà cung cấp | `CHAT_BASE_URL` | `CHAT_MODEL` | Chi phí | Ghi chú |
+|---|---|---|---|---|
+| Groq | `https://api.groq.com/openai/v1` | `qwen/qwen3.8-27b` | Miễn phí, không cần thẻ | Bật Zero Data Retention trong Data Controls. Máy chủ ở Mỹ. Giới hạn miễn phí khoảng 100 câu/ngày (chưa chắc) |
+| GreenNode (VNG Cloud) | `https://maas-llm-aiplatform-hcm.api.vngcloud.vn/v1` | `qwen/qwen3-27b` | Trả trước bằng VND | Máy chủ ở TP.HCM, hợp chủ đề "AI chủ quyền". Chưa rõ giá từng mô hình |
+| Cloudflare Workers AI | `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` | `@cf/aisingapore/gemma-sea-lion-v4-27b-it` | Miễn phí 10.000 "neuron"/ngày | Mô hình tối ưu cho ngôn ngữ Đông Nam Á. `CHAT_API_KEY` là API token có quyền Workers AI |
+| Gemini (gói trả phí) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash-lite` | Khoảng 0,3 USD cho 1.000 câu | Cần gắn thẻ. Gói trả phí không dùng câu hỏi để huấn luyện |
+
+**Không nên dùng:**
+- Gemini miễn phí: Google dùng câu hỏi để cải thiện sản phẩm, và giới hạn quá thấp.
+- DeepSeek: chính sách cho phép huấn luyện trên dữ liệu.
+- GitHub Models: đã ngừng từ 30/7/2026.

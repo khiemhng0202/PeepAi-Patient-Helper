@@ -53,3 +53,20 @@ test("the model is used only when all CHAT_* variables are set", () => {
   assert.equal(modelFromEnv({ CHAT_BASE_URL: "https://x", CHAT_API_KEY: "k" }), null);
   assert.equal(modelFromEnv({ CHAT_BASE_URL: "https://x", CHAT_API_KEY: "k", CHAT_MODEL: "m" })?.name, "vnpt");
 });
+
+test("the OpenAI-compatible adapter drops <think> blocks and joins the URL", async () => {
+  const seen: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    seen.push(url);
+    return new Response(JSON.stringify({ choices: [{ message: { content: "<think>suy nghĩ</think>\nPEEP giúp gọi người đến giúp." } }] }));
+  }) as typeof fetch;
+  try {
+    const { openAiCompatible } = await import("./chat.ts");
+    const m = openAiCompatible({ name: "t", baseUrl: "https://x.test/v1/", apiKey: "k", model: "m" });
+    assert.equal(await m.ask("sys", "q"), "PEEP giúp gọi người đến giúp.");
+    assert.equal(seen[0], "https://x.test/v1/chat/completions");
+  } finally {
+    globalThis.fetch = real;
+  }
+});

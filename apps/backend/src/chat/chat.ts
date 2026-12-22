@@ -63,7 +63,8 @@ export function openAiCompatible(opts: {
       });
       if (!res.ok) throw new Error(`model ${res.status}`);
       const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      const text = json.choices?.[0]?.message?.content?.trim();
+      // Some open models (Qwen, DeepSeek) put their reasoning in <think> tags: keep only the answer.
+      const text = json.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
       if (!text) throw new Error("empty answer");
       return text;
     },

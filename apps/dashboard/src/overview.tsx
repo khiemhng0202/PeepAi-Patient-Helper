@@ -148,7 +148,7 @@ export function AlertRow({
         type="button"
         onClick={onSelect}
         aria-current={selected || undefined}
-        className={`focus-ring flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border p-4 text-left transition duration-150 ${surface}`}
+        className={`focus-ring relative flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border p-4 text-left transition duration-150 ${surface}`}
       >
         <span className="@max-md:hidden"><Avatar text={initials(name)} urgent={urgent} /></span>
         <span className="min-w-0 flex-1 basis-32">

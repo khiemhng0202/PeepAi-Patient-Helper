@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { askPeep, type ChatReply } from "./api";
 import { colors, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { Button, Notice } from "./ui";
 
-// "Hỏi PEEP" for caregivers: how to use PEEP, never health advice. The server
+// "Hỏi PEEP", a full screen for patients and caregivers: how to use PEEP, never health advice. The server
 // refuses health questions before any model sees them.
 
 interface Turn {
@@ -14,18 +14,18 @@ interface Turn {
   failed?: boolean;
 }
 
-export function AskPeep({ t, token }: { t: Strings; token: string }) {
+export function AskPeep({ t, token, starters }: { t: Strings; token: string; starters: string[] }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const starters = [t.askStarter1, t.askStarter2, t.askStarter3];
+  const scroll = useRef<ScrollView>(null);
 
   async function ask(q: string) {
     const question = q.trim();
     if (!question || busy) return;
     setText("");
     setBusy(true);
-    setTurns((x) => [...x.slice(-4), { q: question }]);
+    setTurns((x) => [...x.slice(-20), { q: question }]);
     try {
       const a = await askPeep(token, question);
       setTurns((x) => x.map((y, i) => (i === x.length - 1 ? { ...y, a } : y)));
@@ -40,8 +40,9 @@ export function AskPeep({ t, token }: { t: Strings; token: string }) {
   const chips = last?.a?.suggestions.length ? last.a.suggestions : turns.length ? [] : starters;
 
   return (
-    <View style={[shared.card, { marginTop: 8, marginBottom: 16 }]}>
-      <Text style={shared.h2} accessibilityRole="header">{t.askTitle}</Text>
+    <View style={{ flex: 1 }}>
+      <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={shared.page} keyboardShouldPersistTaps="handled">
+      <Text style={shared.h1} accessibilityRole="header">{t.askTitle}</Text>
       <Text style={[shared.muted, { marginTop: 4 }]}>{t.askHint}</Text>
 
       {turns.map((x, i) => (
@@ -70,6 +71,8 @@ export function AskPeep({ t, token }: { t: Strings; token: string }) {
         </View>
       )}
 
+      </ScrollView>
+      <View style={styles.bar}>
       <View style={styles.row}>
         <TextInput
           value={text}
@@ -84,6 +87,7 @@ export function AskPeep({ t, token }: { t: Strings; token: string }) {
         />
         <Button variant="primary" label={t.askSend} busy={busy} onPress={() => void ask(text)} style={{ minWidth: 88 }} />
       </View>
+      </View>
     </View>
   );
 }
@@ -97,6 +101,7 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
   chip: { minHeight: 48, justifyContent: "center", borderWidth: 1, borderColor: colors.control, borderRadius: 24, paddingHorizontal: 14, backgroundColor: colors.card },
   chipText: { color: colors.fg, fontSize: 17, lineHeight: 23 },
-  row: { flexDirection: "row", gap: 8, marginTop: 12, alignItems: "stretch" },
+  bar: { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 16, paddingVertical: 10 },
+  row: { flexDirection: "row", gap: 8, alignItems: "stretch", width: "100%", maxWidth: 560, alignSelf: "center" },
   input: { flex: 1, minWidth: 0, minHeight: 52, borderWidth: 1, borderColor: colors.control, borderRadius: 10, paddingHorizontal: 12, fontSize: 18, color: colors.fg, backgroundColor: colors.card },
 });

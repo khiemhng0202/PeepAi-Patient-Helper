@@ -5,7 +5,6 @@ import { colors, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { ackAlert, caregiverAlerts, DEMO_PATIENTS, type Session } from "./api";
 import { Button, Chip, Enter, Icon, Notice, Wrap } from "./ui";
-import { AskPeep } from "./AskPeep";
 
 const nameOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.name ?? id;
 const whereOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.where ?? "";
@@ -129,7 +128,6 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
           </Enter>
         );
       })}
-      <AskPeep t={t} token={session.token} />
       <Text style={shared.footer}>{t.notReplace115}</Text>
     </ScrollView>
   );

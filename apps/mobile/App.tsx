@@ -5,6 +5,7 @@ import { colors, shared } from "./src/theme";
 import { strings, type Lang } from "./src/i18n";
 import { login, type Session } from "./src/api";
 import { PatientScreen } from "./src/PatientScreen";
+import { AskPeep } from "./src/AskPeep";
 import { CaregiverScreen } from "./src/CaregiverScreen";
 import { Icon, Logo, Notice, type IconName } from "./src/ui";
 
@@ -16,6 +17,8 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // The chat opens over the role screen, which stays mounted so a live call keeps its state.
+  const [chat, setChat] = useState(false);
   const t = strings[lang];
 
   async function choose(r: "patient" | "caregiver") {
@@ -33,6 +36,7 @@ export function App() {
   }
 
   function reset() {
+    setChat(false);
     setRole(null);
     setSession(null);
   }
@@ -42,7 +46,7 @@ export function App() {
       <StatusBar style="light" />
       <View style={styles.topbar}>
         {role ? (
-          <Pressable onPress={reset} style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]} accessibilityRole="button">
+          <Pressable onPress={chat ? () => setChat(false) : reset} style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]} accessibilityRole="button">
             <Icon name="back" size={20} color={colors.onAccent} />
             <Text style={styles.topBtnText}>{t.back}</Text>
           </Pressable>
@@ -50,6 +54,12 @@ export function App() {
           <Text style={styles.brand}>PEEP AI</Text>
         )}
         <View style={{ flex: 1 }} />
+        {role && !chat && (
+          <Pressable onPress={() => setChat(true)} style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={t.askTitle}>
+            <Icon name="chat" size={20} color={colors.onAccent} />
+            <Text style={styles.topBtnText}>{t.askOpen}</Text>
+          </Pressable>
+        )}
         <Pressable
           onPress={() => setLang(lang === "vi" ? "en" : "vi")}
           style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]}
@@ -86,8 +96,18 @@ export function App() {
           </ScrollView>
         )}
 
-        {!busy && role === "patient" && session && <PatientScreen session={session} t={t} />}
-        {!busy && role === "caregiver" && session && <CaregiverScreen session={session} t={t} />}
+        {!busy && session && role && (
+          <View style={{ flex: 1, display: chat ? "none" : "flex" }}>
+            {role === "patient" ? <PatientScreen session={session} t={t} /> : <CaregiverScreen session={session} t={t} />}
+          </View>
+        )}
+        {!busy && session && role && chat && (
+          <AskPeep
+            t={t}
+            token={session.token}
+            starters={role === "patient" ? [t.askPatient1, t.askPatient2, t.askPatient3] : [t.askStarter1, t.askStarter2, t.askStarter3]}
+          />
+        )}
       </View>
     </SafeAreaView>
   );
