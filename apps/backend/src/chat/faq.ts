@@ -76,13 +76,31 @@ export const FAQ: FaqEntry[] = [
     q: "Dữ liệu được dùng thế nào?",
     a: "Bản thử nghiệm chỉ dùng dữ liệu mô phỏng. Bản thật cần sự đồng ý của bệnh nhân hoặc người nhà, theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025.",
   },
+  {
+    id: "pair",
+    keys: ["ghep", "ma 6 so", "ma sau so", "ghep may", "ma ghep", "ket noi dien thoai", "het han"],
+    q: "Ghép điện thoại bệnh nhân thế nào?",
+    a: "Trên app người chăm, mở tab Bệnh nhân, chọn bệnh nhân rồi bấm tạo mã ghép. Trên điện thoại bệnh nhân, chọn \"Tôi là bệnh nhân\" và nhập mã 6 số. Mã dùng một lần và hết hạn sau 10 phút; tạo mã mới thì mã cũ mất hiệu lực.",
+  },
+  {
+    id: "addpatient",
+    keys: ["them benh nhan", "tao benh nhan", "benh nhan moi", "nhap benh nhan"],
+    q: "Thêm bệnh nhân mới thế nào?",
+    a: "Trên bảng điều phối, bấm Thêm bệnh nhân. Trên app người chăm, mở tab Bệnh nhân rồi bấm thêm bệnh nhân. PEEP đề xuất một mẫu gọi cứu, và mẫu này cần bác sĩ hoặc điều dưỡng duyệt.",
+  },
+  {
+    id: "account",
+    keys: ["dang ky", "dang nhap", "tai khoan", "mat khau", "dang xuat"],
+    q: "Đăng ký tài khoản người chăm thế nào?",
+    a: "Trên app, chọn \"Tôi là người chăm\" rồi tạo tài khoản bằng tên, số điện thoại và mật khẩu từ 8 ký tự. Bệnh nhân không cần tài khoản, chỉ cần mã ghép do người chăm tạo. Trong bản thử nghiệm, tài khoản mất khi máy chủ khởi động lại.",
+  },
 ];
 
 export const CLINICAL_REFUSAL =
   "Mình chỉ trả lời về cách dùng PEEP, không tư vấn sức khỏe. Nếu bệnh nhân có dấu hiệu bất thường, hãy báo ngay điều dưỡng hoặc gọi cấp cứu 115.";
 
 export const UNKNOWN =
-  "Mình chưa có câu trả lời cho câu này. Bạn thử hỏi về: trạng thái cảnh báo, cách hủy, báo giả, leo thang, bảng nhu cầu hoặc bàn giao ca.";
+  "Mình chưa có câu trả lời cho câu này. Bạn thử hỏi về: trạng thái cảnh báo, cách hủy, báo giả, leo thang, bảng nhu cầu, ghép máy, thêm bệnh nhân hoặc bàn giao ca.";
 
 /** Words that make a question clinical. Checked before any model is called. */
 const CLINICAL = [

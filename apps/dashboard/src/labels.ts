@@ -1,4 +1,4 @@
-import type { Alert, AlertOutcome, NeedId, PatientProfile, Role } from "@peep/types";
+import type { Alert, AlertOutcome, CareCategory, NeedId, PatientProfile, Role } from "@peep/types";
 
 // Vietnamese labels and display formatting. No alert logic lives here beyond
 // reading status fields.
@@ -35,6 +35,11 @@ export const NEED_VI: Record<NeedId, string> = {
   temperature: "Nóng hoặc lạnh",
   fear: "Sợ, muốn gặp người nhà",
   other: "Việc khác",
+};
+
+export const CARE_CATEGORY_VI: Record<CareCategory, string> = {
+  rehab: "Phục hồi chức năng",
+  coma_disability: "Hôn mê / khuyết tật",
 };
 
 export const ROLE_VI: Record<Role, string> = {

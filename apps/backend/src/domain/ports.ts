@@ -1,4 +1,5 @@
 import type { Alert, AuditLogEntry, PatientProfile, Role, SensorHealth } from "@peep/types";
+import type { Account } from "../auth.ts";
 
 // ---- time (injectable so escalation timeouts are testable without waiting) ----
 export interface Clock {
@@ -14,12 +15,26 @@ export interface Scheduler {
 export interface Repository {
   getPatient(id: string): PatientProfile | undefined;
   listPatients(): PatientProfile[];
+  addPatient(p: PatientProfile): void;
+  caregiverPatients(userId: string): PatientProfile[];
   saveAlert(a: Alert): void;
   getAlert(id: string): Alert | undefined;
   getOpenAlertForPatient(patientId: string): Alert | undefined;
+  mostRecentAlertForPatient(patientId: string): Alert | undefined;
   listAlerts(): Alert[];
   appendAudit(e: AuditLogEntry): void;
   listAudit(): AuditLogEntry[];
+
+  // accounts & pairing (v1 in-memory; lost on restart until Postgres lands)
+  addAccount(a: Account): void;
+  getAccountById(userId: string): Account | undefined;
+  getAccountByPhone(phone: string): Account | undefined;
+  patientIdForUser(userId: string): string | undefined;
+  linkPatientUser(userId: string, patientId: string): void;
+  savePairCode(patientId: string, code: string, expiresAt: number): void;
+  redeemPairCode(code: string, now: number): string | undefined;
+  saveSensorHealth(patientId: string, health: SensorHealth): void;
+  getSensorHealth(patientId: string): SensorHealth | undefined;
 }
 
 // ---- outbound notifications ----

@@ -80,3 +80,28 @@ detail. Open items live in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
   transitive deps (for example `@babel/runtime`), so the repo sets
   `node-linker=hoisted` in `.npmrc`. This is the Expo-recommended pnpm setup and
   leaves the backend, core, and dashboard working.
+- **D19 Caregiver accounts and patient pairing.** A caregiver registers with a
+  display name, phone and password (`/auth/register`, `family_caregiver` only).
+  Phones are normalised so `0901234567` and `+84901234567` are one account,
+  passwords are at least 8 characters and hashed with `scrypt` from
+  `node:crypto`. The patient's phone cannot log in on its own: the caregiver
+  makes a one-time 6-digit code (10-minute expiry, a new code cancels the old),
+  the patient enters it (`/auth/pair`) and confirms their name, and gets a
+  90-day session bound to that one patient. The mock staff and demo accounts
+  (`disp1`, `care1`, `pat1`, …) still work, so the dashboard login is unchanged.
+  Accounts live in memory and are lost on restart until Postgres is wired.
+- **D20 Access resolved on the server, socket staff-only.** Routes that take a
+  patient or alert id resolve the patient from the account, never from an id the
+  phone sends: a patient reaches only their own linked record (help, simulate,
+  signal, cancel, health), a caregiver only linked patients and their alerts
+  (including `/ack`), staff keep their access. The Socket.IO alert feed now
+  requires a staff token on connection; the dashboard sends it. The patient and
+  caregiver apps poll and never use the socket.
+- **D21 Patient calls through `/help` directly.** The patient's GỌI CỨU button
+  fires `/help` rather than the detector path, so it still works when the sensor
+  does not (updates the `/simulate` detail in D17). The two mobile roles now
+  have purpose-built homes: one patient screen for the paired patient only (no
+  picker), a three-tab caregiver home (alerts, patients + add-patient wizard,
+  SmartBot). SmartBot answers from on-phone data behind one function, never
+  opens the staff `/assistant` route, and never gives medical advice. Text uses
+  Be Vietnam Pro, numbers use Inter, loaded with `expo-font`.

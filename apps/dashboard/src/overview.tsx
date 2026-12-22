@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import type { Alert, PatientProfile } from "@peep/types";
-import { CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
+import type { Alert, CareCategory, PatientProfile } from "@peep/types";
+import { CARE_CATEGORY_VI, CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
 import { Avatar, Button, Chip, Icon, PatternGlyph, type IconName, type Tone } from "./ui.tsx";
+import { ChatBox, type Ask } from "./ChatBox.tsx";
 
 // Overview parts of the board: the status band, the patient list and the
 // activity column. They only present data the board already receives.
@@ -173,6 +174,9 @@ export function AlertRow({
   );
 }
 
+// Patients are shown in two care groups: rehab vs coma/disability.
+const CARE_ORDER: (CareCategory | "other")[] = ["rehab", "coma_disability", "other"];
+
 export function PatientList({
   patients,
   alerts,
@@ -186,47 +190,89 @@ export function PatientList({
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
+  const groups = new Map<CareCategory | "other", PatientProfile[]>();
+  for (const p of patients) {
+    const key = p.careCategory ?? "other";
+    const list = groups.get(key) ?? [];
+    list.push(p);
+    groups.set(key, list);
+  }
+
   return (
-    <ul className="@container divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-      {patients.map((p) => {
-        const calling = alerts.some((a) => a.patientId === p.id && isOpen(a));
-        const issue = deviceIssues[p.id];
+    <div className="space-y-6">
+      {CARE_ORDER.filter((k) => (groups.get(k)?.length ?? 0) > 0).map((k) => {
+        const list = groups.get(k)!;
         return (
-          <li key={p.id}>
-            <button
-              id={`patient-${p.id}`}
-              type="button"
-              onClick={() => onSelect(p.id)}
-              aria-current={selected === p.id || undefined}
-              className={`focus-ring-inset grid w-full grid-cols-1 @md:grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-3 px-4 py-4 text-left transition-colors duration-150 sm:px-5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_170px] ${
-                selected === p.id ? "bg-accentsoft" : "hover:bg-raised"
-              }`}
-            >
-              <span className="flex min-w-0 items-center gap-3">
-                <span className="@max-2xs:hidden"><Avatar text={initials(p.displayName)} urgent={calling} /></span>
-                <span className="min-w-0">
-                  <span className="block break-words text-base font-semibold">{p.displayName}</span>
-                  <span className="block break-words text-sm text-mutedfg">{patientLocation(p)}</span>
-                </span>
-              </span>
-              <span className="flex min-w-0 items-center gap-3 @max-2xs:flex-wrap @max-2xl:order-last @max-md:order-none @md:@max-2xl:col-span-2 @2xs:@max-2xl:pl-[60px]">
-                <PatternGlyph id={p.helpPatternId} />
-                <span className="min-w-0">
-                  <span className="block text-base font-medium">{PATTERN_VI[p.helpPatternId] ?? p.helpPatternId}</span>
-                  <span className="block break-words text-sm text-mutedfg">{p.conditions.map((c) => CONDITION_VI[c] ?? c).join(", ")}</span>
-                </span>
-              </span>
-              <span className="flex flex-wrap items-center gap-2 @2xs:@max-md:pl-[60px] @max-md:empty:hidden @md:justify-end">
-                {calling && <Chip tone="danger" icon="alert">Có cảnh báo</Chip>}
-                {issue && <Chip tone="warn" icon="offline">{deviceText(issue)}</Chip>}
-                {!calling && !issue && p.dependencyLevel === "high" && <Chip>Phụ thuộc cao</Chip>}
-                <Icon name="chevron" className="h-5 w-5 text-mutedfg @max-md:hidden" />
-              </span>
-            </button>
-          </li>
+          <div key={k}>
+            <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-mutedfg">
+              {k === "other" ? "Chưa phân loại" : CARE_CATEGORY_VI[k]}
+              <span className="tnum rounded-full bg-raised px-2 py-0.5 text-xs">{list.length}</span>
+            </h3>
+            <ul className="@container divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {list.map((p) => (
+                <PatientRow
+                  key={p.id}
+                  patient={p}
+                  calling={alerts.some((a) => a.patientId === p.id && isOpen(a))}
+                  issue={deviceIssues[p.id]}
+                  selected={selected === p.id}
+                  onSelect={() => onSelect(p.id)}
+                />
+              ))}
+            </ul>
+          </div>
         );
       })}
-    </ul>
+    </div>
+  );
+}
+
+function PatientRow({
+  patient: p,
+  calling,
+  issue,
+  selected,
+  onSelect,
+}: {
+  patient: PatientProfile;
+  calling: boolean;
+  issue?: BoardEvent;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <li>
+      <button
+        id={`patient-${p.id}`}
+        type="button"
+        onClick={onSelect}
+        aria-current={selected || undefined}
+        className={`focus-ring-inset grid w-full grid-cols-1 @md:grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-3 px-4 py-4 text-left transition-colors duration-150 sm:px-5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_170px] ${
+          selected ? "bg-accentsoft" : "hover:bg-raised"
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="@max-2xs:hidden"><Avatar text={initials(p.displayName)} urgent={calling} /></span>
+          <span className="min-w-0">
+            <span className="block break-words text-base font-semibold">{p.displayName}</span>
+            <span className="block break-words text-sm text-mutedfg">{patientLocation(p)}</span>
+          </span>
+        </span>
+        <span className="flex min-w-0 items-center gap-3 @max-2xs:flex-wrap @max-2xl:order-last @max-md:order-none @md:@max-2xl:col-span-2 @2xs:@max-2xl:pl-[60px]">
+          <PatternGlyph id={p.helpPatternId} />
+          <span className="min-w-0">
+            <span className="block text-base font-medium">{PATTERN_VI[p.helpPatternId] ?? p.helpPatternId}</span>
+            <span className="block break-words text-sm text-mutedfg">{p.conditions.map((c) => CONDITION_VI[c] ?? c).join(", ")}</span>
+          </span>
+        </span>
+        <span className="flex flex-wrap items-center gap-2 @2xs:@max-md:pl-[60px] @max-md:empty:hidden @md:justify-end">
+          {calling && <Chip tone="danger" icon="alert">Có cảnh báo</Chip>}
+          {issue && <Chip tone="warn" icon="offline">{deviceText(issue)}</Chip>}
+          {!calling && !issue && p.dependencyLevel === "high" && <Chip>Phụ thuộc cao</Chip>}
+          <Icon name="chevron" className="h-5 w-5 text-mutedfg @max-md:hidden" />
+        </span>
+      </button>
+    </li>
   );
 }
 
@@ -271,11 +317,12 @@ const STEPS = [
   ["Đóng với kết quả", "Cấp cứu thật, báo giả hoặc thử nghiệm."],
 ];
 
-export function ActivityPanel({ alerts, events, patients }: { alerts: Alert[]; events: BoardEvent[]; patients: Record<string, PatientProfile> }) {
+export function ActivityPanel({ alerts, events, patients, chat }: { chat: Ask; alerts: Alert[]; events: BoardEvent[]; patients: Record<string, PatientProfile> }) {
   const entries = entriesOf(alerts, events);
   return (
     <div className="h-full overflow-y-auto p-6" tabIndex={0} role="region" aria-label="Hoạt động và quy trình">
-      <h2 className="text-xl font-semibold">Hoạt động gần đây</h2>
+      <ChatBox id="ask" chat={chat} />
+      <h2 className="mt-8 text-xl font-semibold">Hoạt động gần đây</h2>
       {entries.length > 0 ? (
         <ol className="mt-4">
           {entries.map((e) => (

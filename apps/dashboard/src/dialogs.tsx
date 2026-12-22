@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AlertOutcome } from "@peep/types";
 import { OUTCOME_VI, hms } from "./labels.ts";
-import { Button, ErrorNote } from "./ui.tsx";
+import { Button, ErrorNote, Icon } from "./ui.tsx";
 
 // Confirmation steps in front of the existing callbacks. A dialog stays open
 // until the server answers, so a failure is read where the action was taken.
@@ -61,7 +61,10 @@ export function DispatchDialog({ name, location, busy, failed, onClose, dispatch
   return (
     <Dialog title="Xác nhận điều xe cấp cứu?" busy={busy} onClose={onClose}>
       <Who name={name} location={location} />
-      <p className="mt-3">PEEP chỉ ghi nhận quyết định này và không tự gọi xe. Bạn vẫn cần gọi xe theo quy trình của bệnh viện.</p>
+      <div className="mt-3 flex gap-3 rounded-lg border border-warn/40 bg-warnsoft px-4 py-3 text-warn">
+        <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0" />
+        <span><span className="font-semibold">PEEP chỉ ghi lại quyết định.</span> PEEP không tự gọi xe cấp cứu. Hãy gọi 115 hoặc tổ cấp cứu theo quy trình của bệnh viện.</span>
+      </div>
       {dispatchedAt != null && (
         <p className="mt-3 font-medium text-warn">Đã ghi nhận điều xe lúc {hms(dispatchedAt)}. Xác nhận lần nữa sẽ thay bằng giờ mới.</p>
       )}

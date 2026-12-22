@@ -70,3 +70,16 @@ test("the OpenAI-compatible adapter drops <think> blocks and joins the URL", asy
     globalThis.fetch = real;
   }
 });
+
+test("questions about pairing, adding a patient and accounts reach their own answer", async () => {
+  for (const [q, want] of [
+    ["Ghép điện thoại bệnh nhân thế nào?", /mã 6 số/],
+    ["Thêm bệnh nhân mới thế nào?", /Thêm bệnh nhân/],
+    ["Đăng ký tài khoản người chăm thế nào?", /8 ký tự/],
+    ["Nếu không ai nhận thì sao?", /bệnh viện/],
+  ] as const) {
+    const r = await answer(q, null);
+    assert.equal(r.source, "faq", q);
+    assert.match(r.answer, want, q);
+  }
+});

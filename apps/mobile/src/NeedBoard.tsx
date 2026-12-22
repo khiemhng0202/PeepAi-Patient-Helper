@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { NeedId } from "@peep/types";
-import { colors, shared } from "./theme";
+import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { Button, Enter, Notice } from "./ui";
 
@@ -81,6 +81,6 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 14 },
   tile: { flexGrow: 1, flexBasis: 140, minHeight: 72, borderRadius: 12, borderWidth: 2, borderColor: colors.control, backgroundColor: colors.card, alignItems: "center", justifyContent: "center", padding: 10 },
   tileOn: { borderColor: colors.accent, backgroundColor: colors.accent },
-  tileText: { color: colors.fg, fontSize: 20, lineHeight: 27, fontWeight: "600", textAlign: "center" },
-  tileTextOn: { color: colors.onAccent, fontWeight: "700" },
+  tileText: { color: colors.fg, fontSize: 20, lineHeight: 27, fontWeight: "600", textAlign: "center", fontFamily: fonts.text },
+  tileTextOn: { color: colors.onAccent, fontFamily: fonts.bold, fontWeight: "700" },
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { Alert } from "@peep/types";
-import { colors, shared } from "./theme";
+import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { Enter, Icon, Notice } from "./ui";
 
@@ -78,5 +78,5 @@ const styles = StyleSheet.create({
   dot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: colors.control, alignItems: "center", justifyContent: "center" },
   dotDone: { backgroundColor: colors.ok, borderColor: colors.ok },
   dotNow: { backgroundColor: colors.accent, borderColor: colors.accent },
-  label: { flex: 1, color: colors.fg, fontSize: 19, lineHeight: 26 },
+  label: { flex: 1, color: colors.fg, fontSize: 19, lineHeight: 26, fontFamily: fonts.text },
 });

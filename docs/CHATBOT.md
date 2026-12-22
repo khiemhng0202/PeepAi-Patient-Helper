@@ -2,7 +2,7 @@
 
 "Hỏi PEEP" trả lời câu hỏi về **cách dùng PEEP**: trạng thái cảnh báo, cách hủy, báo giả, leo thang, bảng nhu cầu, bàn giao ca. Chatbot **không tư vấn sức khỏe**.
 
-Có trên dashboard (mục "Hỏi đáp") và app người chăm. Backend nhận câu hỏi tại `POST /chat` (cần đăng nhập, tối đa 500 ký tự, 20 câu một phút cho mỗi người).
+Có trong khung SmartBot trên dashboard và trong app của bệnh nhân lẫn người chăm. Câu hỏi "ai đang cần giúp" được trả lời ngay trên máy từ dữ liệu đang có, không gửi đi đâu. Backend nhận câu hỏi tại `POST /chat` (cần đăng nhập, tối đa 500 ký tự, 20 câu một phút cho mỗi người).
 
 ## Cách trả lời
 

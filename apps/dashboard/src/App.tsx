@@ -11,13 +11,14 @@ import {
   resolveAlert,
   type Session,
 } from "./api.ts";
-import { PATTERN_HOW, PATTERN_VI, ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
+import { ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
+import { AddPatient } from "./addpatient.tsx";
 import { PatientPanel, PatientView } from "./panel.tsx";
+import { ChatBox, useAsk } from "./ChatBox.tsx";
 import { ShiftReport } from "./report.tsx";
-import { AskPeep } from "./ask.tsx";
 import { useBoardSound } from "./sound.tsx";
-import { Button, Chip, ErrorNote, Icon, Logo, PatternGlyph, type IconName } from "./ui.tsx";
+import { Button, Chip, ErrorNote, Icon, Logo, type IconName } from "./ui.tsx";
 
 function useClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -29,20 +30,13 @@ function useClock(): number {
 }
 
 export function App() {
-  const [session, setSession] = useState<Session | null>(() => {
-    const raw = localStorage.getItem("peep.session");
-    return raw ? (JSON.parse(raw) as Session) : null;
-  });
+  // Always start on the login page: the session lives in memory for this tab
+  // only, so opening the link never jumps straight to the dashboard.
+  const [session, setSession] = useState<Session | null>(null);
 
-  if (!session) return <LoginGate onLogin={(s) => {
-    localStorage.setItem("peep.session", JSON.stringify(s));
-    setSession(s);
-  }} />;
+  if (!session) return <LoginGate onLogin={setSession} />;
 
-  return <Dashboard session={session} onLogout={() => {
-    localStorage.removeItem("peep.session");
-    setSession(null);
-  }} />;
+  return <Dashboard session={session} onLogout={() => setSession(null)} />;
 }
 
 function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
@@ -69,32 +63,38 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
 
   return (
     <main className="grid min-h-full lg:grid-cols-[1.1fr_1fr]">
-      <div className="flex flex-col bg-accent p-6 text-white max-lg:hidden lg:p-14">
-        <p className="flex items-center gap-3 text-xl font-bold"><Logo bare /> PEEP AI</p>
-        <div className="my-auto max-w-lg">
-          <p className="text-[2.5rem] font-bold leading-[1.15] tracking-[-0.02em]">Gọi cứu khi không thể nói hay dùng tay.</p>
-          <p className="mt-4 text-lg text-white/85">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
-          <ul className="mt-10 space-y-4">
-            {["double_bite", "bite_pause_bite", "long_clench"].map((id) => (
-              <li key={id} className="flex items-center gap-4">
-                <PatternGlyph id={id} dark />
-                <span>
-                  <span className="block font-semibold">{PATTERN_VI[id]}</span>
-                  <span className="block text-white/80">{PATTERN_HOW[id]}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+      <div className="relative flex flex-col justify-between overflow-hidden p-6 text-white max-lg:hidden lg:p-14">
+        <img
+          src="/nurse-care.jpg"
+          alt="Điều dưỡng đặt tay lên vai một bệnh nhân lớn tuổi"
+          className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
+        />
+        {/* brand-teal darkening so the white wordmark and slogan stay legible */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#06252d]/92 via-[#0a3a44]/50 to-[#06252d]/70" />
+        <p className="relative flex items-center gap-3">
+          <Logo bare />
+          <span className="font-title text-4xl leading-none tracking-wide">PEEP AI</span>
+          <span className="text-3xl font-light text-white/40" aria-hidden>|</span>
+          <span className="inline-flex items-center" title="Hợp tác cùng VNPT AI">
+            <img src="/vnpt-logo.svg" alt="VNPT AI" className="h-6 w-auto" />
+          </span>
+        </p>
+        <div className="relative max-w-lg">
+          <p className="font-title text-[3.5rem] leading-[1.05] tracking-wide">Help without a word or a hand.</p>
+          <p className="mt-4 text-lg text-white/90">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
+          <p className="mt-8 text-sm text-white/75">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
         </div>
-        <p className="font-medium">Mỗi tín hiệu lặng lẽ đều xứng đáng được đáp lại.</p>
-        <p className="mt-1 text-white/80">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
       </div>
       <div className="flex items-center justify-center p-4 sm:p-6">
-        <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-border bg-card p-6 sm:p-8">
+        <form onSubmit={submit} className="glass w-full max-w-md rounded-2xl border border-white/60 p-6 shadow-[0_12px_32px_rgba(15,76,92,0.14)] sm:p-8">
           <div className="flex items-center gap-3">
             <Logo />
             <div>
-              <h1 className="text-2xl font-bold leading-tight">PEEP AI</h1>
+              <h1 className="flex items-center gap-2.5 font-title text-3xl leading-tight tracking-wide">
+                PEEP AI
+                <span className="text-2xl font-light text-mutedfg/60" aria-hidden>|</span>
+                <img src="/vnpt-logo.svg" alt="VNPT AI" className="h-6 w-auto" />
+              </h1>
               <p className="text-base text-mutedfg">Bảng điều phối bệnh viện</p>
             </div>
           </div>
@@ -170,7 +170,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   useEffect(() => {
     void refetch();
     let dropped = false;
-    const socket = io(API_URL, { transports: ["websocket", "polling"] });
+    const socket = io(API_URL, { transports: ["websocket", "polling"], auth: { token } });
     socket.on("connect", () => {
       setConn("online");
       // Events sent while the socket was down are gone, so the list on screen
@@ -234,6 +234,18 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
     requestAnimationFrame(() => document.getElementById(sectionId)?.scrollIntoView({ block: "start" }));
   }
 
+  // Answered on the page from the board, so no patient data goes to the chat API.
+  const chat = useAsk(token, () => {
+    const open = sorted.filter(isOpen);
+    if (open.length === 0) return "Hiện không có cảnh báo nào đang mở.";
+    return [`Có ${open.length} cảnh báo đang mở:`, ...open.map((a) => `• ${patients[a.patientId]?.displayName ?? a.patientId}: đã chờ ${elapsed(a, now)}${isUrgent(a, patients[a.patientId]) ? " (khẩn)" : ""}`)].join("\n");
+  });
+
+  function openChat() {
+    if (panelOpen) closePanel();
+    goTo(window.matchMedia("(min-width: 64em)").matches ? "ask" : "ask-main");
+  }
+
   async function act(fn: () => Promise<unknown>) {
     await fn();
     await refetch();
@@ -263,7 +275,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   );
 
   return (
-    <div className="flex min-h-full lg:h-full">
+    <div className="relative flex min-h-full lg:h-dvh lg:overflow-hidden">
       {/* Rail: 96px with visible labels. Phones use the top bar instead. */}
       <div className="hidden w-24 shrink-0 flex-col items-center gap-6 bg-accent px-2 py-3 text-white md:sticky md:top-0 md:flex md:h-dvh">
         <Logo bare />
@@ -271,7 +283,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
           <RailItem icon="queue" label="Cảnh báo" count={openAlerts.length} countLabel="đang mở" alerting={urgentCount > 0} onClick={() => goTo("alerts")} />
           <RailItem icon="patients" label="Bệnh nhân" count={patientCount} countLabel="đang theo dõi" onClick={() => goTo("patients")} />
           <RailItem icon="clock" label="Bàn giao" count={alerts.length} countLabel="cuộc gọi" onClick={() => goTo("report")} />
-          <RailItem icon="chat" label="Hỏi đáp" onClick={() => goTo("ask")} />
+          <RailItem icon="chat" label="Hỏi đáp" onClick={openChat} />
         </nav>
         <button type="button" onClick={onLogout} className={`mt-auto ${RAIL_BUTTON}`}>
           <Icon name="exit" className="h-6 w-6" />
@@ -279,10 +291,10 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
         </button>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
+      <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+        <header className="glass z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/50 px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
           <span className="max-[359px]:hidden md:hidden"><Logo /></span>
-          <h1 className="text-xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
+          <h1 className="text-2xl font-bold tracking-tight max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
           <DataChip state={state} />
           <span className="hidden lg:inline"><Chip tone="brand">Bản thử nghiệm</Chip></span>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3 sm:gap-4">
@@ -393,6 +405,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                         <h2 id="patients-title" className="text-xl font-semibold">Bệnh nhân đang theo dõi</h2>
                         <p className="text-sm text-mutedfg">Mẫu gọi cứu do VNPT AI (mô phỏng) đề xuất</p>
                       </div>
+                      <AddPatient token={token} onCreated={() => void refetch()} />
                       <PatientList patients={Object.values(patients)} alerts={alerts} deviceIssues={deviceIssues} selected={viewing} onSelect={openPatient} />
                     </section>
                   )}
@@ -405,7 +418,8 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                   )}
 
                   {known && <ShiftReport alerts={alerts} patients={patients} now={now} />}
-                  <AskPeep token={token} />
+                  {/* From 1024px the chat sits in the side column instead. */}
+                  <div className="mt-7 lg:hidden"><ChatBox id="ask-main" chat={chat} /></div>
                 </>
               )}
             </div>
@@ -414,7 +428,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
           {/* Side panel from 1024px up; below that it takes the queue's place. */}
           <aside
             aria-label={sel ? "Chi tiết cảnh báo" : viewed ? "Hồ sơ bệnh nhân" : "Hoạt động"}
-            className={`w-full shrink-0 border-border bg-card lg:block lg:min-h-0 lg:w-[400px] lg:border-l xl:w-[460px] 2xl:w-[540px] ${panelOpen ? "" : "hidden"}`}
+            className={`glass w-full shrink-0 border-white/50 lg:block lg:min-h-0 lg:w-[400px] lg:border-l xl:w-[460px] 2xl:w-[540px] ${panelOpen ? "" : "hidden"}`}
           >
             {sel ? (
               <PatientPanel
@@ -439,7 +453,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
             ) : viewed ? (
               <PatientView key={viewed.id} token={token} patient={viewed} issue={deviceIssues[viewed.id]} urgentCount={urgentCount} onClose={closePanel} />
             ) : (
-              <ActivityPanel alerts={alerts} events={events} patients={patients} />
+              <ActivityPanel chat={chat} alerts={alerts} events={events} patients={patients} />
             )}
           </aside>
         </div>

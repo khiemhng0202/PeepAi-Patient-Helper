@@ -21,6 +21,12 @@ silently. Settled items move to [DECISIONS.md](DECISIONS.md).
 
 - **Who approves an AI-suggested pattern.** We require a doctor or nurse (D5).
   Confirm whether a family caregiver may ever approve for home patients.
+- **No approval screen yet.** When a caregiver adds a patient, the suggested
+  pattern is shown marked "Mẫu đề xuất, chờ bác sĩ hoặc điều dưỡng duyệt", but
+  there is no screen for a doctor or nurse to actually approve it, and nothing
+  blocks the pattern from being used meanwhile (fine for the demo, not for real
+  use). Build the clinician approval flow: who sees the queue of pending
+  patterns, and how approval gates a pattern going live.
 - **Ward vs home response.** One pipeline (D2), but confirm the exact escalation
   target for home patients: caregiver then hospital, or caregiver then 115.
 - **Patients with bruxism or seizures.** Steering plus the override gate (D6) is

@@ -184,24 +184,39 @@ dispatch, and resolve controls.
 
 ## Run the mobile app
 
-One Expo app serves both roles, so patients and caregivers pick a role on open.
-It is Vietnamese-first with an English toggle and shares the dashboard's palette.
+One Expo app serves both people. On open it asks "Bạn là ai?" and splits by role.
+It is Vietnamese-first with an English toggle, uses Be Vietnam Pro for text and
+Inter for numbers, and shares the dashboard's palette through one `theme.ts`.
 
 ```bash
 pnpm --filter @peep/backend start   # terminal 1
 pnpm --filter @peep/mobile web       # terminal 2, opens in the browser (press w)
 ```
 
-- **Patient**: a large call button that runs the patient's own VNPT AI gesture
-  through the real detector on the backend, phone feedback, and a retract window
-  to pull back a false alarm. Chewing and talking buttons show it does not fire
-  on ordinary activity.
-- **Caregiver**: the live alerts for their patients, a one-tap "on my way"
-  (acknowledge), and call buttons.
+- **Caregiver** registers or logs in with a phone and password, adds patients
+  through a short wizard, and hands the patient's phone a one-time 6-digit code.
+  Home is three tabs: alerts (open and history, with the escalation countdown and
+  one-tap calls where masked numbers are not callable), patients (each with the
+  live signal, pattern, contacts and a pairing code), and SmartBot.
+- **Patient** enters the caregiver's code, confirms their name, and gets a
+  90-day session for that one patient. Home is a single screen: a large GỌI CỨU
+  button that fires `/help` directly (so it works even when the sensor does not),
+  the live jaw signal, their pattern, and SmartBot. After a call it shows the
+  status (sent, who is coming, hospital notified) and the cancel window.
 
-Expo in a pnpm monorepo needs a flat `node_modules`, so the repo sets
-`node-linker=hoisted` in `.npmrc`. Point the app at a backend with
-`EXPO_PUBLIC_API_URL`.
+SmartBot answers a fixed set of questions from the app's own data (who is coming,
+how to call, sensor state); it gives no medical advice and sends no patient data
+to an outside AI.
+
+The login is remembered across restarts (`expo-secure-store` on phones,
+`sessionStorage` on web). For a quick demo without registering, start with
+`EXPO_PUBLIC_DEMO=1` to show a "Dùng tài khoản demo" link (caregiver `care1`,
+patient `pat1`).
+
+Accounts and pairings live in memory and are **lost when the backend restarts**,
+until Postgres is connected (M2). Expo in a pnpm monorepo needs a flat
+`node_modules`, so the repo sets `node-linker=hoisted` in `.npmrc`. Point the app
+at a backend with `EXPO_PUBLIC_API_URL`.
 
 ## Layout
 

@@ -1,0 +1,16 @@
+# Keep the Docker build context small. The Dockerfile copies sources selectively.
+**/node_modules
+**/dist
+**/.expo
+.git
+.github
+.venv
+.gstack
+.taste-skill
+.archify
+Claude outputs
+design
+docs
+*.log
+**/*.tsbuildinfo
+.DS_Store

@@ -4,9 +4,9 @@ import { getSignal, type PatientSignal } from "./api.ts";
 import { CloseDialog, DispatchDialog } from "./dialogs.tsx";
 import { EegSection } from "./EegMonitor.tsx";
 import { SignalMonitor } from "./SignalMonitor.tsx";
-import { CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
+import { CARE_CATEGORY_VI, CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
 import { StatusChip, deviceText, type BoardEvent } from "./overview.tsx";
-import { Avatar, Button, Chip, ErrorNote, Icon, PatternGlyph } from "./ui.tsx";
+import { Button, Chip, ErrorNote, Icon, PatternGlyph } from "./ui.tsx";
 
 // Side panel. From 1024px it has its own scroll area; below that the page
 // scrolls and only the alert actions stick to the bottom edge.
@@ -234,26 +234,61 @@ function BackButton({ buttonRef, urgentCount, onClick }: { buttonRef: RefObject<
   );
 }
 
-/** A patient opened from the list, with no alert to act on. */
+// Faint floral sprig watermark for the record header (decorative only).
+function FloralCorner() {
+  return (
+    <svg aria-hidden viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
+      className="pointer-events-none absolute -right-3 -top-7 h-44 w-44 text-accent/15">
+      <path d="M79 8 C 70 28, 66 52, 73 80" />
+      <path d="M73 24 C 59 20, 53 28, 61 36 C 67 32, 73 28, 73 24 Z" />
+      <path d="M71 40 C 85 36, 91 44, 83 52 C 77 48, 71 44, 71 40 Z" />
+      <path d="M71 56 C 57 54, 51 62, 59 70 C 65 66, 71 60, 71 56 Z" />
+      <circle cx="79" cy="10" r="2.6" />
+      <ellipse cx="79" cy="4" rx="2.4" ry="4" />
+      <ellipse cx="85" cy="10" rx="4" ry="2.4" />
+      <ellipse cx="79" cy="16" rx="2.4" ry="4" />
+      <ellipse cx="73" cy="10" rx="4" ry="2.4" />
+    </svg>
+  );
+}
+
+/** A patient opened from the list, with no alert to act on. Warm floral-white
+ * record surface with the blue accent kept; white section cards sit on the
+ * cream so it reads as a lining. */
 export function PatientView({ token, patient, issue, urgentCount, onClose }: { token: string; patient: PatientProfile; issue?: BoardEvent; urgentCount: number; onClose: () => void }) {
   const backRef = useEnterPanel();
+  const cat = patient.careCategory;
   return (
-    <div className={PANEL}>
-      <div className="border-b border-border px-4 py-4 sm:px-5">
-        <BackButton buttonRef={backRef} urgentCount={urgentCount} onClick={onClose} />
-        <div className="flex items-start gap-3">
-          <Avatar text={initials(patient.displayName)} urgent={false} />
-          <div className="min-w-0 flex-1">
-            <h2 className="break-words text-xl font-semibold leading-tight">{patient.displayName}</h2>
-            <p className="mt-1 break-words text-mutedfg">{patientLocation(patient)}</p>
+    <div className={`${PANEL} bg-[#FFFAF0]`}>
+      <div className="relative overflow-hidden border-b border-accent/15 bg-gradient-to-b from-accentsoft/70 to-[#FFFAF0] px-4 py-5 sm:px-5">
+        <FloralCorner />
+        <div className="relative">
+          <BackButton buttonRef={backRef} urgentCount={urgentCount} onClick={onClose} />
+          <div className="flex items-start gap-4">
+            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-accent text-xl font-bold text-white shadow-sm ring-4 ring-[#FFFAF0]">
+              {initials(patient.displayName)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words text-2xl font-bold leading-tight">{patient.displayName}</h2>
+              <p className="mt-1 flex items-start gap-1.5 break-words text-mutedfg">
+                <Icon name="pin" className="mt-0.5 h-5 w-5 text-accent" />
+                <span className="min-w-0 break-words">{patientLocation(patient)}</span>
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {cat && <Chip tone={cat === "rehab" ? "info" : "neutral"} icon="patients">{CARE_CATEGORY_VI[cat]}</Chip>}
+                <Chip tone={patient.dependencyLevel === "high" ? "warn" : "neutral"}>
+                  {patient.dependencyLevel === "high" ? "Phụ thuộc cao" : "Phụ thuộc thường"}
+                </Chip>
+              </div>
+            </div>
+            <button type="button" onClick={onClose} aria-label="Đóng hồ sơ" className="focus-ring grid h-12 w-12 shrink-0 place-items-center rounded-lg text-mutedfg transition-colors duration-150 hover:bg-black/5 max-lg:hidden">
+              <Icon name="close" />
+            </button>
           </div>
-          <button type="button" onClick={onClose} aria-label="Đóng hồ sơ" className="focus-ring grid h-12 w-12 shrink-0 place-items-center rounded-lg text-mutedfg transition-colors duration-150 hover:bg-raised max-lg:hidden">
-            <Icon name="close" />
-          </button>
+          {issue && <div className="mt-3"><Chip tone="warn" icon="offline">{`${deviceText(issue)} lúc ${hms(issue.at)}`}</Chip></div>}
         </div>
-        {issue && <div className="mt-3"><Chip tone="warn" icon="offline">{`${deviceText(issue)} lúc ${hms(issue.at)}`}</Chip></div>}
       </div>
-      <div className={BODY} tabIndex={0} role="region" aria-label="Thông tin bệnh nhân">
+      <div className={`${BODY} bg-[#FFFAF0]`} tabIndex={0} role="region" aria-label="Thông tin bệnh nhân">
         <Contacts patient={patient} />
         <Profile patient={patient} />
         <Technical token={token} patientId={patient.id} patient={patient} />

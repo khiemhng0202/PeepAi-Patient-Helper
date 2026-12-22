@@ -6,6 +6,7 @@ import { SocketHub } from "./adapters/socket-hub.ts";
 import { LoggingNotifier } from "./adapters/notify.ts";
 import { modelFromEnv } from "./chat/chat.ts";
 import { buildApp } from "./server.ts";
+import { socketStaffAllowed } from "./auth.ts";
 import { seed } from "./seed.ts";
 import { playDemo } from "./demo.ts";
 
@@ -36,6 +37,11 @@ async function main(): Promise<void> {
   await app.ready();
 
   const io = new SocketIOServer(app.server, { cors: { origin: true } });
+  // Only authenticated staff may receive the live alert feed.
+  io.use((socket, next) => {
+    const token = (socket.handshake.auth as { token?: string } | undefined)?.token;
+    return socketStaffAllowed(token, secret) ? next() : next(new Error("unauthorized"));
+  });
   hub.inner = new SocketHub(io);
 
   await app.listen({ port, host: "0.0.0.0" });
@@ -45,6 +51,12 @@ async function main(): Promise<void> {
   if (demo) {
     console.log("PEEP_DEMO=1 → playing the scripted demo timeline.");
     playDemo(service);
+  }
+
+  // Start with a few patients already calling, so their monitors show spikes.
+  if (process.env.PEEP_SEED_ALERTS === "1") {
+    for (const id of ["p-ward-215", "p-ward-204", "p-home-brux"]) service.onHelpDetected(id);
+    console.log("PEEP_SEED_ALERTS=1 → 3 cases need help (spiked monitors).");
   }
 }
 

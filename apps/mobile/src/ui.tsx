@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
-import { colors } from "./theme";
+import { colors, fonts } from "./theme";
 
 // Presentational pieces shared by the patient and caregiver screens.
 
@@ -178,12 +178,12 @@ export function Wrap({ children, style }: { children: ReactNode; style?: StylePr
 const styles = StyleSheet.create({
   glyph: { backgroundColor: colors.accentsoft, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 8 },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, alignSelf: "flex-start" },
-  chipText: { fontSize: 15, lineHeight: 21, fontWeight: "600", flexShrink: 1 },
+  chipText: { fontSize: 15, lineHeight: 21, fontWeight: "600", flexShrink: 1, fontFamily: fonts.bold },
   notice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 12, padding: 14 },
-  noticeText: { flex: 1, fontSize: 18, lineHeight: 26, fontWeight: "600" },
+  noticeText: { flex: 1, fontSize: 18, lineHeight: 26, fontWeight: "600", fontFamily: fonts.bold },
   button: { minHeight: 64, borderRadius: 12, borderWidth: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   buttonBody: { flexShrink: 1, alignItems: "center" },
-  buttonText: { fontSize: 18, lineHeight: 24, fontWeight: "700", textAlign: "center" },
-  buttonHint: { fontSize: 15, lineHeight: 21, textAlign: "center" },
+  buttonText: { fontSize: 18, lineHeight: 24, fontWeight: "700", textAlign: "center", fontFamily: fonts.bold },
+  buttonHint: { fontSize: 15, lineHeight: 21, textAlign: "center", fontFamily: fonts.text },
   wrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
 });
