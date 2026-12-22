@@ -5,11 +5,14 @@ import { deriveConfig, detect, generateDeliberate, generateScenario, getPreset, 
 import { NotFoundError, type AlertService } from "./domain/alert-service.ts";
 import type { Repository } from "./domain/ports.ts";
 import { login, verify, type AuthUser } from "./auth.ts";
+import { MAX_QUESTION, answer, type ChatModel } from "./chat/chat.ts";
 
 export interface ServerDeps {
   service: AlertService;
   repo: Repository;
   secret: string;
+  /** Hosted model for "Hỏi PEEP"; null or absent means the local FAQ only. */
+  chatModel?: ChatModel | null;
 }
 
 function getUser(req: FastifyRequest, secret: string): AuthUser | null {
@@ -37,6 +40,20 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
   const userOf = (req: FastifyRequest): AuthUser => (req as FastifyRequest & { user: AuthUser }).user;
 
   app.get("/health", async () => ({ ok: true }));
+
+  // "Hỏi PEEP": questions about using PEEP. Up to 20 questions a minute per user.
+  const asked = new Map<string, number[]>();
+  app.post("/chat", { preHandler: requireRole() }, async (req, reply) => {
+    const { message } = (req.body ?? {}) as { message?: unknown };
+    if (typeof message !== "string" || !message.trim()) return reply.code(400).send({ error: "empty message" });
+    if (message.length > MAX_QUESTION) return reply.code(400).send({ error: "message too long" });
+    const who = userOf(req).userId;
+    const now = Date.now();
+    const recent = (asked.get(who) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= 20) return reply.code(429).send({ error: "too many questions" });
+    asked.set(who, [...recent, now]);
+    return answer(message, deps.chatModel ?? null);
+  });
 
   app.post("/auth/login", async (req, reply) => {
     const { username, password } = (req.body ?? {}) as { username?: string; password?: string };

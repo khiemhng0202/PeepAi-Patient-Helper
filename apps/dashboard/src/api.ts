@@ -53,6 +53,15 @@ export async function login(username: string, password: string): Promise<Session
 
 export const listAlerts = (token: string) => req<Alert[]>("/alerts", token);
 export const listPatients = (token: string) => req<PatientProfile[]>("/patients", token);
+export interface ChatReply {
+  answer: string;
+  source: "faq" | "model" | "guard";
+  suggestions: string[];
+}
+
+export const askPeep = (token: string, message: string) =>
+  req<ChatReply>("/chat", token, { method: "POST", body: JSON.stringify({ message }) });
+
 export const ackAlert = (token: string, id: string) => req<Alert>(`/alerts/${id}/ack`, token, { method: "POST" });
 export const dispatchAlert = (token: string, id: string) => req<Alert>(`/alerts/${id}/dispatch`, token, { method: "POST" });
 export const resolveAlert = (token: string, id: string, outcome: AlertOutcome) =>

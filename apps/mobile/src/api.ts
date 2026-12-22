@@ -71,6 +71,14 @@ export const setNeed = (token: string, patientId: string, need: NeedId) =>
 
 export const latestAlert = (token: string, patientId: string) => get<Alert | null>(`/patients/${patientId}/alert`, token);
 
+export interface ChatReply {
+  answer: string;
+  source: "faq" | "model" | "guard";
+  suggestions: string[];
+}
+
+export const askPeep = (token: string, message: string) => post<ChatReply>("/chat", token, { message });
+
 export const ackAlert = (token: string, alertId: string) => post<Alert>(`/alerts/${alertId}/ack`, token);
 
 export async function caregiverAlerts(token: string): Promise<Alert[]> {

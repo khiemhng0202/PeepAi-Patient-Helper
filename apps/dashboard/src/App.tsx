@@ -15,6 +15,7 @@ import { PATTERN_HOW, PATTERN_VI, ROLE_VI, elapsed, hms, isOpen, isUrgent } from
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
 import { PatientPanel, PatientView } from "./panel.tsx";
 import { ShiftReport } from "./report.tsx";
+import { AskPeep } from "./ask.tsx";
 import { useBoardSound } from "./sound.tsx";
 import { Button, Chip, ErrorNote, Icon, Logo, PatternGlyph, type IconName } from "./ui.tsx";
 
@@ -270,6 +271,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
           <RailItem icon="queue" label="Cảnh báo" count={openAlerts.length} countLabel="đang mở" alerting={urgentCount > 0} onClick={() => goTo("alerts")} />
           <RailItem icon="patients" label="Bệnh nhân" count={patientCount} countLabel="đang theo dõi" onClick={() => goTo("patients")} />
           <RailItem icon="clock" label="Bàn giao" count={alerts.length} countLabel="cuộc gọi" onClick={() => goTo("report")} />
+          <RailItem icon="chat" label="Hỏi đáp" onClick={() => goTo("ask")} />
         </nav>
         <button type="button" onClick={onLogout} className={`mt-auto ${RAIL_BUTTON}`}>
           <Icon name="exit" className="h-6 w-6" />
@@ -403,6 +405,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                   )}
 
                   {known && <ShiftReport alerts={alerts} patients={patients} now={now} />}
+                  <AskPeep token={token} />
                 </>
               )}
             </div>
@@ -448,12 +451,12 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
 const RAIL_BUTTON =
   "focus-ring-light relative flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-colors duration-150 hover:bg-white/10";
 
-function RailItem({ icon, label, count, countLabel, alerting, onClick }: { icon: IconName; label: string; count: number; countLabel: string; alerting?: boolean; onClick: () => void }) {
+function RailItem({ icon, label, count, countLabel, alerting, onClick }: { icon: IconName; label: string; count?: number; countLabel?: string; alerting?: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} aria-label={`${label}, ${count} ${countLabel}`} className={RAIL_BUTTON}>
+    <button type="button" onClick={onClick} aria-label={count == null ? label : `${label}, ${count} ${countLabel}`} className={RAIL_BUTTON}>
       <Icon name={icon} className="h-6 w-6" />
       {label}
-      <span className={`tnum absolute right-2 top-1 grid h-6 min-w-6 place-items-center rounded-full px-1.5 ${alerting ? "bg-white text-danger" : "bg-accenth text-white"}`}>{count}</span>
+      {count != null && <span className={`tnum absolute right-2 top-1 grid h-6 min-w-6 place-items-center rounded-full px-1.5 ${alerting ? "bg-white text-danger" : "bg-accenth text-white"}`}>{count}</span>}
     </button>
   );
 }

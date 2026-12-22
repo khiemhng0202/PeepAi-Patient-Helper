@@ -185,3 +185,15 @@ test("/patients/:id/alert shows the caller the progress of their latest call", a
   assert.equal((await instance.inject({ method: "GET", url: "/patients/nope/alert", headers: pat })).statusCode, 404);
   await instance.close();
 });
+
+test("/chat answers signed-in users and rejects empty or long questions", async () => {
+  const { instance } = await app();
+  const careT = await token(instance, "care1");
+  const auth = { authorization: `Bearer ${careT}` };
+  assert.equal((await instance.inject({ method: "POST", url: "/chat", payload: { message: "hi" } })).statusCode, 401);
+  const ok = await instance.inject({ method: "POST", url: "/chat", headers: auth, payload: { message: "Báo giả là gì?" } });
+  assert.equal(JSON.parse(ok.body).source, "faq");
+  assert.equal((await instance.inject({ method: "POST", url: "/chat", headers: auth, payload: { message: " " } })).statusCode, 400);
+  assert.equal((await instance.inject({ method: "POST", url: "/chat", headers: auth, payload: { message: "x".repeat(501) } })).statusCode, 400);
+  await instance.close();
+});

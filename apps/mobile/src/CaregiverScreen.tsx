@@ -5,6 +5,7 @@ import { colors, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { ackAlert, caregiverAlerts, DEMO_PATIENTS, type Session } from "./api";
 import { Button, Chip, Enter, Icon, Notice, Wrap } from "./ui";
+import { AskPeep } from "./AskPeep";
 
 const nameOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.name ?? id;
 const whereOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.where ?? "";
@@ -121,14 +122,14 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
             )}
             {failed === a.id && !acked && <Notice tone="danger" icon="alert" style={{ marginTop: 12 }}>{t.ackFailed}</Notice>}
 
-            {/* Both buttons dial 115 in this version, so the number is shown. */}
+            {/* The patient cannot speak, so there is no "call the patient": only emergency. */}
             <View style={styles.row}>
-              <Button icon="phone" label={t.callPatient} hint={t.dials115} onPress={() => Linking.openURL("tel:115")} style={styles.callBtn} />
-              <Button icon="phone" label={t.callHospital} hint={t.dials115} onPress={() => Linking.openURL("tel:115")} style={styles.callBtn} />
+              <Button icon="phone" label={t.callEmergency} hint={t.dials115} onPress={() => Linking.openURL("tel:115")} style={styles.callBtn} />
             </View>
           </Enter>
         );
       })}
+      <AskPeep t={t} token={session.token} />
       <Text style={shared.footer}>{t.notReplace115}</Text>
     </ScrollView>
   );
