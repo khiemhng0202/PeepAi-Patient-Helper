@@ -237,7 +237,8 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   // Answered on the page from the board, so no patient data goes to the chat API.
   const chat = useAsk(token, () => {
     const open = sorted.filter(isOpen);
-    if (open.length === 0) return "Hiện không có cảnh báo nào đang mở.";
+    if (!known) return "Chưa tải được danh sách cảnh báo nên chưa biết có ai đang gọi. Đợi vài giây rồi hỏi lại.";
+    if (open.length === 0) return stale ? "Bảng đang mất kết nối nên chưa chắc có ai đang gọi hay không. Kiểm tra trực tiếp giúp mình." : "Hiện không có cảnh báo nào đang mở.";
     return [`Có ${open.length} cảnh báo đang mở:`, ...open.map((a) => `• ${patients[a.patientId]?.displayName ?? a.patientId}: đã chờ ${elapsed(a, now)}${isUrgent(a, patients[a.patientId]) ? " (khẩn)" : ""}`)].join("\n");
   });
 

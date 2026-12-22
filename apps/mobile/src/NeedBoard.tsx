@@ -12,9 +12,9 @@ import { Button, Enter, Notice } from "./ui";
 const NEEDS: NeedId[] = ["pain", "breath", "thirst", "position", "toilet", "temperature", "fear", "other"];
 const STEP_MS = 1800;
 
-export function NeedBoard({ t, send, onClosed }: { t: Strings; send: (need: NeedId) => Promise<unknown>; onClosed: () => void }) {
+export function NeedBoard({ t, initial, send, onClosed }: { t: Strings; /** Already sent, e.g. by voice. */ initial?: NeedId; send: (need: NeedId) => Promise<unknown>; onClosed: () => void }) {
   const [lit, setLit] = useState(0);
-  const [chosen, setChosen] = useState<NeedId | null>(null);
+  const [chosen, setChosen] = useState<NeedId | null>(initial ?? null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const label = (n: NeedId) => t[`need_${n}` as keyof Strings];

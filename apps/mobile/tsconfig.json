@@ -4,7 +4,9 @@
     "strict": true,
     "jsx": "react-jsx",
     "moduleResolution": "bundler",
-    "module": "esnext"
+    "module": "esnext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": ["dist", "node_modules"]

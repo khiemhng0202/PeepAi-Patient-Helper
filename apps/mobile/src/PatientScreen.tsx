@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Alert } from "@peep/types";
+import type { Alert, NeedId } from "@peep/types";
 import * as Haptics from "expo-haptics";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
@@ -22,6 +22,9 @@ import { NeedBoard } from "./NeedBoard";
 import { CallProgress } from "./CallProgress";
 import { SignalTrace } from "./SignalTrace";
 import { SmartBot } from "./SmartBot";
+import { EarsPill, useEars } from "./Ears";
+import { VoiceCall, useSpeaker, type Signal } from "./VoiceCall";
+import { canSpeak, onVoices, say } from "./voice";
 import { Button, Chip, Enter, Icon, Notice, PatternGlyph, type IconName, type Tone } from "./ui";
 
 type Note = { tone: "ok" | "danger"; text: string };
@@ -52,9 +55,22 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
   const [signalFailed, setSignalFailed] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const [sending, setSending] = useState(false);
+  // The need said aloud, shown on the board as already chosen.
+  const [spokenNeed, setSpokenNeed] = useState<NeedId | undefined>();
   const [canceling, setCanceling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [showBot, setShowBot] = useState(false);
+  const [botQuestion, setBotQuestion] = useState<string | undefined>();
+  const speaker = useSpeaker("speakForMe");
+  // Listening stays on while SmartBot is open: hearing something brings this screen back.
+  const [signalHeard, setSignalHeard] = useState<Signal | null>(null);
+  const hear = (s: Signal) => {
+    setShowBot(false);
+    setBotQuestion(undefined);
+    setSignalHeard(s);
+  };
+  const ears = useEars(t, "patient", { wake: (more) => hear({ kind: "wake", more }), cry: () => hear({ kind: "cry" }) });
+  const [hasVoice, setHasVoice] = useState(() => canSpeak(t.speechLang));
   // The last call shown, so its final step stays readable for a moment after it closes.
   const [shownId, setShownId] = useState<string | null>(null);
 
@@ -64,6 +80,7 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
   const openId = a?.id;
   useEffect(() => {
     if (openId) setShownId(openId);
+    else setSpokenNeed(undefined);
   }, [openId]);
 
   // Poll the patient's own record and open alert. The id is never sent from the
@@ -104,7 +121,30 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
     };
   }, [token, patientId, calling]);
 
-  async function call() {
+  useEffect(() => {
+    const check = () => setHasVoice(canSpeak(t.speechLang));
+    check();
+    return onVoices(check);
+  }, [t.speechLang]);
+
+  const tell = (text: string) => speaker.on && say(text, t.speechLang);
+  const needText = (need: NeedId) => t.sayNeed.replace("{need}", t[`need_${need}` as keyof Strings]);
+
+  // Tell the patient, aloud, when someone has answered this call.
+  const answered = a ? `${a.id}:${state.answeredBy ? state.answeredBy.role : ""}` : "";
+  const before = useRef("");
+  useEffect(() => {
+    if (a && state.answeredBy && before.current === `${a.id}:`) tell(state.answeredBy.role === "family_caregiver" ? t.comingByCaregiver.replace("{name}", state.answeredBy.name ?? "") : t.hospitalGot);
+    before.current = answered;
+  }, [answered]);
+
+  async function sendNeed(id: string, need: NeedId) {
+    const res = await setNeed(token, id, need);
+    tell(needText(need));
+    return res;
+  }
+
+  async function call(need?: NeedId) {
     if (!patientId) return;
     setSending(true);
     setNote(null);
@@ -112,6 +152,11 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
       const alert = await callHelp(token, patientId);
       await buzz();
       setState({ alert, answeredBy: null });
+      if (need) {
+        // The call is already out: a failed need must not look like a failed call.
+        await sendNeed(patientId, need).catch(() => setNote({ tone: "danger", text: t.needFailed }));
+        setSpokenNeed(need);
+      } else tell(t.sayHelp);
     } catch {
       setNote({ tone: "danger", text: t.helpFailed });
     } finally {
@@ -134,7 +179,14 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
     }
   }
 
-  if (showBot) return <SmartBot token={token} role="patient" t={t} onClose={() => setShowBot(false)} />;
+  if (showBot)
+    return (
+      <View style={{ flex: 1 }}>
+        <SmartBot token={token} role="patient" t={t} first={botQuestion} onCall={(need) => { setShowBot(false); setBotQuestion(undefined); void call(need); }} onClose={() => { setShowBot(false); setBotQuestion(undefined); }} />
+        <EarsPill t={t} ears={ears} />
+        {ears.setup}
+      </View>
+    );
   if (!patient) {
     return (
       <View style={styles.center}>
@@ -169,6 +221,7 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
   const patternHow = (t[`how_${patient.helpPatternId}` as keyof Strings] as string) || "";
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView contentContainerStyle={[shared.page, { paddingTop: 10 }]}>
       {/* 1. Who, where, and the sensor state. */}
       <View style={styles.headRow}>
@@ -186,7 +239,7 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
         <View style={styles.stage}>
           <Text style={styles.listening}>{t.listening}</Text>
           <Pressable
-            onPress={call}
+            onPress={() => void call()}
             disabled={sending}
             style={({ pressed }) => [styles.callBtn, (pressed || sending) && { backgroundColor: colors.dangerh }]}
             accessibilityRole="button"
@@ -207,15 +260,35 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
               <Button label={canceling ? t.sending : t.cancel} busy={canceling} onPress={cancel} style={{ width: "100%", minHeight: 64, borderWidth: 2 }} />
             </>
           )}
-          <Button variant="primary" label={sending ? t.sending : t.callAgain} busy={sending} onPress={call} style={{ width: "100%", minHeight: 64, marginTop: provisional ? 10 : 4 }} />
+          <Button variant="primary" label={sending ? t.sending : t.callAgain} busy={sending} onPress={() => void call()} style={{ width: "100%", minHeight: 64, marginTop: provisional ? 10 : 4 }} />
         </Enter>
       )}
+
+      {/* Calling by voice: someone nearby speaks, or the patient cries out three times. */}
+      <VoiceCall
+        t={t}
+        open={!!a}
+        ears={ears}
+        signal={signalHeard}
+        onTaken={() => setSignalHeard(null)}
+        onCall={(need) => void call(need)}
+        onNeed={(need) => {
+          sendNeed(patient.id, need).then(
+            () => setSpokenNeed(need),
+            () => setNote({ tone: "danger", text: t.needFailed }),
+          );
+        }}
+        onQuestion={(q) => {
+          setBotQuestion(q);
+          setShowBot(true);
+        }}
+      />
 
       {note && <Notice tone={note.tone} icon={note.tone === "danger" ? "alert" : "check"} style={{ marginTop: 16 }}>{note.text}</Notice>}
 
       {/* The call's steps, then what the patient needs (scanned with one bite). */}
       {shownId && <CallProgress key={`p-${shownId}`} t={t} load={() => latestAlert(token, patient.id)} onClosed={() => setShownId((x) => (x === shownId ? null : x))} />}
-      {openId && <NeedBoard key={openId} t={t} send={(need) => setNeed(token, patient.id, need)} onClosed={() => void myAlert(token).then(setState).catch(() => {})} />}
+      {openId && <NeedBoard key={`${openId}-${spokenNeed ?? ""}`} t={t} initial={spokenNeed} send={(need) => sendNeed(patient.id, need)} onClosed={() => void myAlert(token).then(setState).catch(() => {})} />}
 
       {/* 3. The live jaw signal on a deep-teal card, then the pattern + how-to. */}
       <View style={styles.signalCard}>
@@ -240,11 +313,17 @@ export function PatientScreen({ session, t, onExpired }: { session: Session; t: 
         </View>
       </View>
 
+      {/* The phone speaks for the patient. */}
+      <Button icon="sound" label={t.speakForMe} hint={!hasVoice ? t.speakNoVoice : speaker.on ? t.speakOn : t.speakOff} disabled={!hasVoice} onPress={speaker.toggle} style={{ minHeight: 64, marginTop: 16 }} />
+
       {/* 4. Ask SmartBot. */}
       <Button icon="chat" label={t.askSmartBot} onPress={() => setShowBot(true)} style={{ minHeight: 64, marginTop: 16 }} />
 
       <Text style={shared.footer}>{t.notReplace115}</Text>
     </ScrollView>
+      <EarsPill t={t} ears={ears} />
+      {ears.setup}
+    </View>
   );
 }
 

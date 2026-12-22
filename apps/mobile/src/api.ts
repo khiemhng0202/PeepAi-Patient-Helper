@@ -89,6 +89,8 @@ export const latestAlert = (token: string, patientId: string) => get<Alert | nul
 export interface ChatReply {
   answer: string;
   source: "faq" | "model" | "guard" | "talk";
+  /** Someone may be in danger: offer to dial 115. */
+  urgent?: boolean;
   suggestions: string[];
 }
 

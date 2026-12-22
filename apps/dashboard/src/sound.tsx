@@ -54,7 +54,7 @@ function viVoice(): SpeechSynthesisVoice | null {
   return speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("vi")) ?? null;
 }
 
-function speak(text: string) {
+export function speak(text: string) {
   const voice = viVoice();
   if (!voice) return;
   const u = new SpeechSynthesisUtterance(text);

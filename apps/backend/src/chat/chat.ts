@@ -9,6 +9,8 @@ import { CLINICAL_REFUSAL, EMERGENCY, FAQ, OVERRIDE, UNKNOWN, clinicalKind, isCl
 
 export type ChatSource = "guard" | "faq" | "model" | "talk";
 export interface ChatAnswer {
+  /** Someone may be in danger: the app offers to dial 115. */
+  urgent?: true;
   answer: string;
   source: ChatSource;
   suggestions: string[];
@@ -91,7 +93,7 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): ChatModel | null {
 export async function answer(question: string, model: ChatModel | null): Promise<ChatAnswer> {
   const q = question.trim().slice(0, MAX_QUESTION);
   const kind = clinicalKind(q);
-  if (kind === "danger") return { answer: EMERGENCY, source: "guard", suggestions: [] };
+  if (kind === "danger") return { answer: EMERGENCY, source: "guard", suggestions: [], urgent: true };
   const term = matchTerm(q);
   if (term) return { answer: term.a, source: "faq", suggestions: [] };
   const talk = kind === "medical" ? null : matchTalk(q);

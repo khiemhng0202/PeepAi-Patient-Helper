@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { askPeep, type ChatReply } from "./api.ts";
-import { Button, Chip, ErrorNote } from "./ui.tsx";
+import { speak } from "./sound.tsx";
+import { Button, Chip, ErrorNote, Icon } from "./ui.tsx";
+import { PROBLEM, canListen, listenOnce, type VoiceProblem } from "./voice.ts";
 
 // SmartBot box. Questions go to the backend's /chat, which refuses health
 // questions before any model sees them and falls back to a fixed guide when no
@@ -25,7 +27,8 @@ const SOURCE: Partial<Record<ChatReply["source"] | "board", string>> = {
 export interface Ask {
   turns: Turn[];
   busy: boolean;
-  ask: (q: string) => Promise<void>;
+  /** `aloud`: the question was spoken, so the answer is read out too. */
+  ask: (q: string, aloud?: boolean) => Promise<void>;
 }
 
 /** The thread lives in the board, so it survives opening and closing a patient. */
@@ -33,18 +36,22 @@ export function useAsk(token: string, whoNeeds: () => string): Ask {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
 
-  async function ask(raw: string) {
+  async function ask(raw: string, aloud = false) {
     const q = raw.trim();
     if (!q || busy) return;
     if (/\bai\b.*(cần giúp|đang gọi|gọi cứu|chờ lâu)/i.test(q.normalize("NFC"))) {
-      setTurns((t) => [...t.slice(-19), { q, a: { answer: whoNeeds(), source: "board", suggestions: [] } }]);
+      const answer = whoNeeds();
+      setTurns((t) => [...t.slice(-19), { q, a: { answer, source: "board", suggestions: [] } }]);
+      if (aloud) speak(answer);
       return;
     }
     setBusy(true);
     setTurns((t) => [...t.slice(-19), { q }]);
     const settle = (patch: Partial<Turn>) => setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, ...patch } : x)));
     try {
-      settle({ a: await askPeep(token, q) });
+      const a = await askPeep(token, q);
+      settle({ a });
+      if (aloud) speak(a.answer);
     } catch {
       settle({ failed: true });
     } finally {
@@ -59,6 +66,23 @@ export function ChatBox({ id, chat }: { id: string; chat: Ask }) {
   const { turns, busy, ask } = chat;
   const [text, setText] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
+  const [mic, setMic] = useState<{ on: boolean; note: string | null }>({ on: false, note: null });
+  const session = useRef<{ stop: () => void } | null>(null);
+  useEffect(() => () => session.current?.stop(), []);
+
+  async function talk() {
+    if (mic.on) return session.current?.stop();
+    setMic({ on: true, note: null });
+    const s = listenOnce((note) => setMic({ on: true, note }));
+    session.current = s;
+    try {
+      const heard = await s.done;
+      setMic({ on: false, note: null });
+      if (heard) void ask(heard, true);
+    } catch (e) {
+      setMic({ on: false, note: PROBLEM[e as VoiceProblem] });
+    }
+  }
 
   // Keep the newest message in view as the thread grows.
   useEffect(() => {
@@ -121,8 +145,23 @@ export function ChatBox({ id, chat }: { id: string; chat: Ask }) {
             className="focus-ring min-h-12 w-full rounded-lg border border-control bg-card px-4 text-base text-fg"
           />
         </label>
+        {canListen && (
+          <button
+            type="button"
+            onClick={() => void talk()}
+            disabled={busy}
+            aria-pressed={mic.on}
+            aria-label={mic.on ? "Dừng nghe" : "Hỏi bằng giọng nói"}
+            className={`focus-ring grid min-h-12 min-w-12 place-items-center rounded-lg border ${mic.on ? "border-danger bg-danger text-white" : "border-control bg-card hover:bg-raised"}`}
+          >
+            <Icon name="mic" />
+          </button>
+        )}
         <Button type="submit" variant="primary" busy={busy} disabled={!text.trim()}>Hỏi</Button>
       </form>
+      {(mic.on || mic.note) && (
+        <p role="status" className="mt-2">{mic.note ?? "Đang nghe… Lời nói có thể được gửi tới dịch vụ nhận giọng của trình duyệt. Đừng nói tên hay bệnh của người bệnh."}</p>
+      )}
       <p className="mt-2 text-sm text-mutedfg">Không tư vấn sức khỏe. Khẩn cấp: báo điều dưỡng hoặc gọi 115.</p>
     </section>
   );

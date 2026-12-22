@@ -7,6 +7,9 @@ import { ackAlert, caregiverAlerts, getSignal, me, pairCode, type PatientSignal,
 import { SignalTrace } from "./SignalTrace";
 import { AddPatient } from "./AddPatient";
 import { SmartBot } from "./SmartBot";
+import { useSpeaker } from "./VoiceCall";
+import { EarsPanel, EarsPill, useEars } from "./Ears";
+import { canHearCries, canListen, chime, say } from "./voice";
 import { Button, Chip, Enter, Icon, Notice, PatternGlyph, type IconName } from "./ui";
 
 const isOpen = (a: Alert) => a.status !== "resolved" && a.status !== "cancelled";
@@ -37,6 +40,15 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
   const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<string | null>(null);
   const [newBar, setNewBar] = useState(false);
+  const speaker = useSpeaker("alertSound");
+  // "PEEP ơi" from any tab opens SmartBot with the microphone already on.
+  const [called, setCalled] = useState(false);
+  const ears = useEars(t, "caregiver", {
+    wake: () => {
+      goTab("smartbot");
+      setCalled(true);
+    },
+  });
   const prevOpen = useRef(0);
 
   useEffect(() => {
@@ -73,6 +85,32 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
     prevOpen.current = open.length;
   }, [open.length, tab]);
 
+  // Ring and read out each new call, then ring again every minute while nobody has taken it.
+  const unanswered = open.filter((a) => a.status === "created" || a.status === "delivered");
+  const announced = useRef(new Map<string, string>());
+  const newest = unanswered.map((a) => `${a.id}:${a.need ?? ""}:${a.repeatCount}`).join();
+  useEffect(() => {
+    const fresh = unanswered.filter((a) => announced.current.get(a.id) !== `${a.need ?? ""}:${a.repeatCount}`);
+    if (fresh.length === 0 || patients.length === 0) return;
+    for (const a of fresh) announced.current.set(a.id, `${a.need ?? ""}:${a.repeatCount}`);
+    if (!speaker.on) return;
+    chime();
+    const text = fresh
+      .map((a) => {
+        const p = patientOf(a.patientId);
+        return t.sayAlert.replace("{name}", p?.displayName ?? "").replace("{place}", placeOf(p).replace("·", ",")).replace("{need}", a.need ? `${t.needLabel} ${t[`need_${a.need}` as keyof Strings]}.` : "");
+      })
+      .join(" ");
+    // Not cleared on re-render: a poll arriving within this second must not swallow the name.
+    setTimeout(() => say(text, t.speechLang), 1000);
+  }, [newest, patients.length]);
+  const waitingNow = unanswered.length > 0;
+  useEffect(() => {
+    if (!waitingNow || !speaker.on) return;
+    const id = setInterval(chime, 60_000);
+    return () => clearInterval(id);
+  }, [waitingNow, speaker.on]);
+
   async function ack(a: Alert) {
     setPending(a.id);
     try {
@@ -105,6 +143,8 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
         {tab === "alerts" && (
           <ScrollView contentContainerStyle={[shared.page, { paddingTop: 10 }]}>
             <Text style={[shared.h1, { marginBottom: 12 }]} accessibilityRole="header">{t.greet.replace("{name}", name)}</Text>
+            <Button icon="sound" label={t.alertSound} hint={speaker.on ? t.alertSoundOn : t.speakOff} onPress={speaker.toggle} style={{ minHeight: 64, marginBottom: 12 }} />
+            {canListen && canHearCries && <View style={{ marginBottom: 12 }}><EarsPanel t={t} ears={ears} cry={false} /></View>}
             <View style={styles.viewRow}>
               <Seg on={view === "open"} label={`${t.openView} (${open.length})`} onPress={() => setView("open")} />
               <Seg on={view === "history"} label={t.historyView} onPress={() => setView("history")} />
@@ -159,9 +199,11 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
             </ScrollView>
           ))}
 
-        {tab === "smartbot" && <SmartBot token={token} role="caregiver" t={t} />}
+        {tab === "smartbot" && <SmartBot token={token} role="caregiver" t={t} listenNow={called} onListening={() => setCalled(false)} />}
       </View>
 
+      <EarsPill t={t} ears={ears} />
+      {ears.setup}
       <View style={styles.tabbar}>
         <Tab icon="alert" label={t.tabAlerts} on={tab === "alerts"} badge={open.length} onPress={() => goTab("alerts")} />
         <Tab icon="users" label={t.tabPatients} on={tab === "patients"} onPress={() => goTab("patients")} />

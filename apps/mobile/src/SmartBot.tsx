@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import type { Alert } from "@peep/types";
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { Alert, NeedId } from "@peep/types";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
-import { askPeep, callHelp, caregiverAlerts, me, myAlert, type MyAlert, type PatientWithHealth } from "./api";
+import { ackAlert, askPeep, callHelp, caregiverAlerts, me, myAlert, type MyAlert, type PatientWithHealth } from "./api";
 import { Button, Icon, Notice } from "./ui";
+import { Countdown, useMic } from "./VoiceCall";
+import { canListen, say } from "./voice";
+import { interpret } from "./voiceIntent";
 
 // Matches the dashboard's SmartBot box: same logo, same bubbles. The large
 // buttons are answered on the phone from app data. Typed questions go to the
@@ -26,12 +29,16 @@ interface Ctx {
   patients: PatientWithHealth[];
   alert: MyAlert | null;
   alerts: Alert[];
+  /** False until the first answer from the server, or when the last try failed. */
+  fresh: boolean;
 }
 
 // Answers built from real app data, on the phone.
 // It never gives medical advice, and never says help is coming unless someone
 // has actually answered. No patient data leaves the phone.
-function answer(key: QKey, { t, patient, patients, alert, alerts }: Ctx): string {
+function answer(key: QKey, { t, patient, patients, alert, alerts, fresh }: Ctx): string {
+  // "Nobody needs help" must never be a guess.
+  if (!fresh && (key === "who_coming" || key === "who_needs")) return t.a_not_fresh;
   switch (key) {
     case "who_coming": {
       const a = alert?.alert && alert.alert.status !== "resolved" && alert.alert.status !== "cancelled" ? alert.alert : null;
@@ -68,7 +75,7 @@ function answer(key: QKey, { t, patient, patients, alert, alerts }: Ctx): string
   }
 }
 
-export function SmartBot({ token, role, t, onClose }: { token: string; role: "patient" | "caregiver"; t: Strings; onClose?: () => void }) {
+export function SmartBot({ token, role, t, first, listenNow, onListening, onCall, onClose }: { token: string; role: "patient" | "caregiver"; t: Strings; /** A question already spoken on the patient screen. */ first?: string; /** Called by "PEEP ơi": open the microphone at once. */ listenNow?: boolean; onListening?: () => void; onCall?: (need?: NeedId) => void; onClose?: () => void }) {
   const [patient, setPatient] = useState<PatientWithHealth | null>(null);
   const [patients, setPatients] = useState<PatientWithHealth[]>([]);
   const [alert, setAlert] = useState<MyAlert | null>(null);
@@ -76,7 +83,11 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
   const [thread, setThread] = useState<{ role: "user" | "bot"; text: string; src?: string; guard?: boolean }[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const [sent, setSent] = useState(false);
+  const [asking, setAsking] = useState<{ seconds: number; need?: NeedId; heard: string } | null>(null);
+  // What a spoken command needs a tap for.
+  const [confirm, setConfirm] = useState<"coming" | "dial115" | null>(null);
   const scroll = useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -89,8 +100,9 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
         if ("patients" in m) setPatients(m.patients);
         if (role === "patient") setAlert(await myAlert(token));
         else setAlerts(await caregiverAlerts(token));
+        if (live) setFresh(true);
       } catch {
-        /* keep last; answers may be stale */
+        if (live) setFresh(false);
       }
     }
     void tick();
@@ -103,25 +115,76 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
 
   function ask(key: QKey) {
     const q = t[`q_${key}` as keyof Strings] as string;
-    const a = answer(key, { t, patient, patients, alert, alerts });
+    const a = answer(key, { t, patient, patients, alert, alerts, fresh });
     setThread((prev) => [...prev, { role: "user", text: q }, { role: "bot", text: a }]);
   }
 
-  async function askTyped() {
-    const q = text.trim();
-    if (!q || busy) return;
+  const mic = useMic(t, (alternatives) => {
+    const h = interpret(alternatives, { role, open: !!alert?.alert && alert.alert.status !== "resolved" && alert.alert.status !== "cancelled" });
+    const heard = alternatives[0]!;
+    if (h.kind === "need" && onCall) onCall(h.need);
+    else if (h.kind === "call" && onCall) setAsking({ seconds: h.seconds, need: h.need, heard });
+    else if (h.kind === "coming") {
+      setThread((prev) => [...prev, { role: "user", text: heard }, { role: "bot", text: waiting.length === 0 ? t.comingNone : waiting.length === 1 ? t.comingAsk.replace("{name}", nameOf(waiting[0]!)) : t.comingWhich }]);
+      setConfirm(waiting.length > 0 ? "coming" : null);
+    } else if (h.kind === "dial115") {
+      setThread((prev) => [...prev, { role: "user", text: heard }, { role: "bot", text: t.dial115Ask }]);
+      setConfirm("dial115");
+    } else void askText(heard, true);
+  });
+  const nameOf = (a: Alert) => patients.find((p) => p.id === a.patientId)?.displayName ?? a.patientId;
+  const waiting = alerts.filter((a) => a.status === "created" || a.status === "delivered");
+
+  async function take(a: Alert) {
+    setConfirm(null);
+    let text = t.comingDone;
+    try {
+      await ackAlert(token, a.id);
+      setAlerts(await caregiverAlerts(token));
+    } catch {
+      text = t.comingFail;
+    }
+    setThread((prev) => [...prev, { role: "bot", text: text.replace("{name}", nameOf(a)) }]);
+    say(text.replace("{name}", nameOf(a)), t.speechLang);
+  }
+
+  useEffect(() => {
+    if (!listenNow) return;
+    onListening?.();
+    if (!mic.on) void mic.toggle();
+  }, [listenNow]);
+
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!first || asked.current) return;
+    asked.current = true;
+    void askText(first, true);
+  }, [first]);
+
+  function askTyped() {
+    if (!text.trim() || busy) return;
     setText("");
+    return askText(text.trim(), false);
+  }
+
+  /** Spoken questions are answered aloud as well. */
+  async function askText(q: string, aloud: boolean) {
+    if (!q || busy) return;
+    setConfirm(null);
     // Who is calling or coming is live app data: answer it here, not in the cloud.
     const live = /\bai\b.*(cần giúp|đang gọi|gọi cứu|đang đến|sẽ đến)/i.test(q.normalize("NFC"));
     if (live) {
-      const a = answer(role === "patient" ? "who_coming" : "who_needs", { t, patient, patients, alert, alerts });
+      const a = answer(role === "patient" ? "who_coming" : "who_needs", { t, patient, patients, alert, alerts, fresh });
       setThread((prev) => [...prev, { role: "user", text: q }, { role: "bot", text: a, src: t.botFromApp }]);
+      if (aloud) say(a, t.speechLang);
       return;
     }
     setThread((prev) => [...prev, { role: "user", text: q }]);
     setBusy(true);
     try {
       const r = await askPeep(token, q);
+      if (r.urgent) setConfirm("dial115");
+      if (aloud) say(r.answer, t.speechLang);
       setThread((prev) => [...prev, { role: "bot", text: r.answer, guard: r.source === "guard", src: r.source === "guard" ? t.askOutOfScope : r.source === "model" ? t.askFromModel : r.source === "talk" ? undefined : t.askFromGuide }]);
     } catch {
       setThread((prev) => [...prev, { role: "bot", text: t.askFailed, guard: true }]);
@@ -166,6 +229,14 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
             {!!m.src && <Text style={styles.src}>{m.src}</Text>}
           </View>
         ))}
+        {confirm === "coming" &&
+          waiting.map((a) => <Button key={a.id} variant="primary" icon="check" label={waiting.length === 1 ? t.comingYes : nameOf(a)} onPress={() => void take(a)} style={{ minHeight: 60 }} />)}
+        {confirm === "dial115" && (
+          <Pressable onPress={() => void Linking.openURL("tel:115")} style={[styles.call, { marginTop: 4 }]} accessibilityRole="button">
+            <Icon name="phone" size={26} color={colors.onAccent} />
+            <Text style={styles.callText}>{t.call115}</Text>
+          </Pressable>
+        )}
         {busy && <Text style={shared.muted} accessibilityLiveRegion="polite">{t.askThinking}</Text>}
       </View>
 
@@ -176,7 +247,9 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
       </View>
       <Text style={shared.footer}>{t.notReplace115}</Text>
     </ScrollView>
+      {asking && <Countdown t={t} {...asking} onCall={() => { setAsking(null); onCall?.(asking.need); }} onStop={() => setAsking(null)} />}
       <View style={styles.bar}>
+        {(mic.on || mic.problem) && <Text style={[shared.muted, styles.micNote]} accessibilityLiveRegion="polite">{mic.on ? mic.partial || `${t.voiceListening} ${t.micPrivacy}` : mic.problem}</Text>}
         <View style={styles.barRow}>
           <TextInput
             value={text}
@@ -189,6 +262,11 @@ export function SmartBot({ token, role, t, onClose }: { token: string; role: "pa
             returnKeyType="send"
             style={styles.input}
           />
+          {canListen && (
+            <Pressable onPress={() => void mic.toggle()} disabled={busy} accessibilityRole="button" accessibilityLabel={mic.on ? t.voiceTapStop : t.micAsk} style={[styles.mic, mic.on && styles.micOn]}>
+              <Icon name="mic" size={26} color={mic.on ? colors.onAccent : colors.fg} />
+            </Pressable>
+          )}
           <Button variant="primary" label={t.askSend} busy={busy} onPress={() => void askTyped()} style={{ minWidth: 84, minHeight: 56 }} />
         </View>
       </View>
@@ -208,5 +286,8 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 16, paddingVertical: 10 },
   barRow: { flexDirection: "row", gap: 8, alignItems: "stretch", width: "100%", maxWidth: 560, alignSelf: "center" },
   input: { flex: 1, minWidth: 0, minHeight: 56, borderWidth: 1, borderColor: colors.control, borderRadius: 10, paddingHorizontal: 12, fontSize: 18, color: colors.fg, backgroundColor: colors.card, fontFamily: fonts.text },
+  mic: { width: 56, minHeight: 56, borderRadius: 10, borderWidth: 1, borderColor: colors.control, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  micOn: { backgroundColor: colors.danger, borderColor: colors.danger },
+  micNote: { width: "100%", maxWidth: 560, alignSelf: "center", marginBottom: 8 },
   bubbleText: { color: colors.fg, fontSize: 17, lineHeight: 25, fontFamily: fonts.text },
 });
