@@ -56,6 +56,31 @@ test("standard patient alerts caregiver first, escalates to hospital after the t
   assert.ok(notifier.rolesFor("p-std").includes("dispatcher"), "hospital notified on escalation");
 });
 
+test("a caregiver-first alert carries its escalation deadline, cleared once handled", () => {
+  const { repo, service } = setup();
+  repo.addPatient(patient("p-std", "standard"));
+  const alert = service.onHelpDetected("p-std");
+  assert.equal(alert.escalatesAt, 1_000 + DEFAULT_CONFIG.escalationTimeoutMs);
+
+  const acked = service.acknowledge(alert.id, "nurse-1");
+  assert.equal(acked.escalatesAt, undefined, "deadline cleared on acknowledge");
+});
+
+test("a high-dependency alert has no escalation deadline (hospital is notified at once)", () => {
+  const { repo, service } = setup();
+  repo.addPatient(patient("p-high", "high"));
+  const alert = service.onHelpDetected("p-high");
+  assert.equal(alert.escalatesAt, undefined);
+});
+
+test("escalation clears the deadline when it fires", () => {
+  const { repo, clock, service } = setup();
+  repo.addPatient(patient("p-std", "standard"));
+  const alert = service.onHelpDetected("p-std");
+  clock.advance(DEFAULT_CONFIG.escalationTimeoutMs);
+  assert.equal(repo.getAlert(alert.id)?.escalatesAt, undefined);
+});
+
 test("acknowledging before the timeout cancels escalation", () => {
   const { repo, notifier, clock, service } = setup();
   repo.addPatient(patient("p-std", "standard"));

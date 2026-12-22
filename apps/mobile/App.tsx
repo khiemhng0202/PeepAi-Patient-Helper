@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, SafeAreaView, ScrollView, StatusBar as NativeStatusBar, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { LinearGradient } from "expo-linear-gradient";
 import { colors, shared } from "./src/theme";
 import { strings, type Lang } from "./src/i18n";
 import { login, type Session } from "./src/api";
@@ -38,12 +39,14 @@ export function App() {
   }
 
   return (
-    <SafeAreaView style={styles.app}>
-      <StatusBar style="light" />
+    <View style={{ flex: 1 }}>
+      <LinearGradient colors={[colors.grad1, colors.grad2, colors.grad3]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={styles.app}>
+      <StatusBar style="dark" />
       <View style={styles.topbar}>
         {role ? (
           <Pressable onPress={reset} style={({ pressed }) => [styles.topBtn, pressed && styles.pressed]} accessibilityRole="button">
-            <Icon name="back" size={20} color={colors.onAccent} />
+            <Icon name="back" size={20} color={colors.accent} />
             <Text style={styles.topBtnText}>{t.back}</Text>
           </Pressable>
         ) : (
@@ -89,7 +92,8 @@ export function App() {
         {!busy && role === "patient" && session && <PatientScreen session={session} t={t} />}
         {!busy && role === "caregiver" && session && <CaregiverScreen session={session} t={t} />}
       </View>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -115,19 +119,19 @@ function RoleButton({ icon, title, hint, onPress }: { icon: IconName; title: str
 
 const styles = StyleSheet.create({
   // SafeAreaView handles iOS insets; Android needs the status bar height.
-  app: { flex: 1, backgroundColor: colors.accent, paddingTop: Platform.OS === "android" ? NativeStatusBar.currentHeight ?? 0 : 0 },
-  topbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 0, backgroundColor: colors.accent },
-  body: { flex: 1, backgroundColor: colors.bg },
-  brand: { color: colors.onAccent, fontWeight: "700", fontSize: 20, paddingHorizontal: 8 },
+  app: { flex: 1, backgroundColor: "transparent", paddingTop: Platform.OS === "android" ? NativeStatusBar.currentHeight ?? 0 : 0 },
+  topbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 0, backgroundColor: "transparent" },
+  body: { flex: 1, backgroundColor: "transparent" },
+  brand: { color: colors.accent, fontWeight: "700", fontSize: 20, paddingHorizontal: 8 },
   topBtn: { minHeight: 64, minWidth: 48, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, borderRadius: 10 },
-  pressed: { backgroundColor: colors.accenth },
-  topBtnText: { color: colors.onAccent, fontSize: 17, fontWeight: "600" },
+  pressed: { backgroundColor: "rgba(255,255,255,0.45)" },
+  topBtnText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  hero: { backgroundColor: colors.accent, paddingTop: 20, paddingBottom: 32 },
+  hero: { paddingTop: 20, paddingBottom: 32 },
   heroInner: { width: "100%", maxWidth: 560, alignSelf: "center", paddingHorizontal: 20 },
-  title: { color: colors.onAccent, fontSize: 28, lineHeight: 36, fontWeight: "700", marginTop: 20 },
-  subtitle: { color: colors.onDeepMuted, fontSize: 18, lineHeight: 28, marginTop: 8 },
-  role: { width: "100%", minHeight: 96, flexDirection: "row", alignItems: "center", gap: 14, padding: 16, marginBottom: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.control, backgroundColor: colors.card },
+  title: { color: colors.fg, fontSize: 28, lineHeight: 36, fontWeight: "700", marginTop: 20 },
+  subtitle: { color: colors.mutedfg, fontSize: 18, lineHeight: 28, marginTop: 8 },
+  role: { width: "100%", minHeight: 96, flexDirection: "row", alignItems: "center", gap: 14, padding: 16, marginBottom: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.glass },
   roleIcon: { width: 56, height: 56, borderRadius: 12, backgroundColor: colors.accentsoft, alignItems: "center", justifyContent: "center" },
   roleTitle: { color: colors.fg, fontSize: 20, lineHeight: 27, fontWeight: "700" },
 });

@@ -8,6 +8,9 @@ import { Button, Chip, Enter, Icon, Notice, Wrap } from "./ui";
 
 const nameOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.name ?? id;
 const whereOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.where ?? "";
+const hospitalOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.hospital;
+const contactsOf = (id: string) => DEMO_PATIENTS.find((p) => p.id === id)?.contacts ?? [];
+const dial = (phone: string) => void Linking.openURL(`tel:${phone.replace(/[^0-9+]/g, "")}`);
 const isOpen = (a: Alert) => a.status !== "resolved" && a.status !== "cancelled";
 
 function age(ms: number): string {
@@ -91,6 +94,10 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
       {open.map((a) => {
         const acked = a.status === "acknowledged";
         const fresh = a.status === "created" || a.status === "delivered";
+        const hospital = hospitalOf(a.patientId);
+        const contacts = contactsOf(a.patientId);
+        const willEscalate = fresh && a.escalatesAt != null && a.escalatesAt > now;
+        const atHospital = fresh && a.escalatesAt == null && a.notified.includes("dispatcher");
         return (
           <Enter key={a.id} style={[shared.card, styles.card, fresh && styles.cardFresh]}>
             <Wrap style={{ justifyContent: "space-between" }}>
@@ -107,6 +114,11 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
             <Text style={styles.where}>{whereOf(a.patientId)}</Text>
             {a.repeatCount > 0 && <Text style={styles.repeat}>{t.calledTimes.replace("{n}", String(a.repeatCount + 1))}</Text>}
 
+            {willEscalate && (
+              <Notice tone="warn" icon="truck" style={{ marginTop: 12 }}>{t.willEscalate.replace("{t}", age(a.escalatesAt! - now))}</Notice>
+            )}
+            {atHospital && <Notice tone="info" icon="truck" style={{ marginTop: 12 }}>{t.atHospital}</Notice>}
+
             {acked ? (
               <Notice tone="ok" icon="check" style={{ marginTop: 14 }}>{t.ackedMessage}</Notice>
             ) : (
@@ -120,10 +132,13 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
             )}
             {failed === a.id && !acked && <Notice tone="danger" icon="alert" style={{ marginTop: 12 }}>{t.ackFailed}</Notice>}
 
-            {/* Both buttons dial 115 in this version, so the number is shown. */}
+            {/* One-tap contacts: 115, the hospital, then each saved contact. */}
             <View style={styles.row}>
-              <Button icon="phone" label={t.callPatient} hint={t.dials115} onPress={() => Linking.openURL("tel:115")} style={styles.callBtn} />
-              <Button icon="phone" label={t.callHospital} hint={t.dials115} onPress={() => Linking.openURL("tel:115")} style={styles.callBtn} />
+              <Button icon="phone" label={t.call115} hint={t.dials115} onPress={() => dial("115")} style={styles.callBtn} />
+              {hospital && <Button icon="phone" label={hospital.name} hint={hospital.phone} onPress={() => dial(hospital.phone)} style={styles.callBtn} />}
+              {contacts.map((c, i) => (
+                <Button key={i} icon="phone" label={c.name} hint={c.phone} onPress={() => dial(c.phone)} style={styles.callBtn} />
+              ))}
             </View>
           </Enter>
         );

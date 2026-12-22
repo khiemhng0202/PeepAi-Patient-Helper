@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Alert, CareCategory, PatientProfile } from "@peep/types";
 import { CARE_CATEGORY_VI, CONDITION_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
 import { Avatar, Button, Chip, Icon, PatternGlyph, type IconName, type Tone } from "./ui.tsx";
+import { ChatBox } from "./ChatBox.tsx";
 
 // Overview parts of the board: the status band, the patient list and the
 // activity column. They only present data the board already receives.
@@ -317,7 +318,8 @@ export function ActivityPanel({ alerts, events, patients }: { alerts: Alert[]; e
   const entries = entriesOf(alerts, events);
   return (
     <div className="h-full overflow-y-auto p-6" tabIndex={0} role="region" aria-label="Hoạt động và quy trình">
-      <h2 className="text-xl font-semibold">Hoạt động gần đây</h2>
+      <ChatBox />
+      <h2 className="mt-8 text-xl font-semibold">Hoạt động gần đây</h2>
       {entries.length > 0 ? (
         <ol className="mt-4">
           {entries.map((e) => (

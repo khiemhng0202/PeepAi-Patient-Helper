@@ -69,6 +69,9 @@ export const strings = {
     ackedMessage: "Đã có người nhận cảnh báo này.",
     ackFailed: "Chưa gửi được phản hồi. Hãy bấm lại.",
     dials115: "Quay số 115",
+    willEscalate: "Tự báo bệnh viện sau {t}",
+    atHospital: "Đã báo bệnh viện",
+    call115: "Gọi 115",
   },
   en: {
     iAmPatient: "I am the patient",
@@ -137,6 +140,9 @@ export const strings = {
     ackedMessage: "Someone has answered this alert.",
     ackFailed: "Reply not sent. Press again.",
     dials115: "Dials 115",
+    willEscalate: "Hospital alerted in {t}",
+    atHospital: "Hospital alerted",
+    call115: "Call 115",
   },
 } as const;
 

@@ -133,6 +133,7 @@ export interface Alert {
   repeatCount: number; // repeated HELP gestures while this alert is open
   createdAt: number;
   provisionalUntil: number; // retract window end; patient cancel before this flips to false_alarm
+  escalatesAt?: number; // when an unacknowledged caregiver-first alert auto-escalates to the hospital; cleared once handled
   deliveredAt?: number;
   acknowledgedAt?: number;
   acknowledgedByUserId?: string;

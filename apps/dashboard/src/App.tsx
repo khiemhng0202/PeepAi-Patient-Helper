@@ -27,20 +27,13 @@ function useClock(): number {
 }
 
 export function App() {
-  const [session, setSession] = useState<Session | null>(() => {
-    const raw = localStorage.getItem("peep.session");
-    return raw ? (JSON.parse(raw) as Session) : null;
-  });
+  // Always start on the login page: the session lives in memory for this tab
+  // only, so opening the link never jumps straight to the dashboard.
+  const [session, setSession] = useState<Session | null>(null);
 
-  if (!session) return <LoginGate onLogin={(s) => {
-    localStorage.setItem("peep.session", JSON.stringify(s));
-    setSession(s);
-  }} />;
+  if (!session) return <LoginGate onLogin={setSession} />;
 
-  return <Dashboard session={session} onLogout={() => {
-    localStorage.removeItem("peep.session");
-    setSession(null);
-  }} />;
+  return <Dashboard session={session} onLogout={() => setSession(null)} />;
 }
 
 function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
@@ -73,24 +66,32 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
           alt="Điều dưỡng đặt tay lên vai một bệnh nhân lớn tuổi"
           className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
         />
-        {/* brand-teal darkening so the white wordmark and headline stay legible */}
+        {/* brand-teal darkening so the white wordmark and slogan stay legible */}
         <div className="absolute inset-0 bg-gradient-to-t from-[#06252d]/92 via-[#0a3a44]/50 to-[#06252d]/70" />
         <p className="relative flex items-center gap-3">
           <Logo bare />
           <span className="font-title text-4xl leading-none tracking-wide">PEEP AI</span>
+          <span className="text-3xl font-light text-white/40" aria-hidden>|</span>
+          <span className="inline-flex items-center rounded-lg bg-white/95 px-2.5 py-1.5" title="Hợp tác cùng VNPT AI">
+            <img src="/vnpt-logo.svg" alt="VNPT AI" className="h-6 w-auto" />
+          </span>
         </p>
         <div className="relative max-w-lg">
-          <p className="font-headline text-[3rem] font-bold leading-[1.1] tracking-[-0.01em]">Gọi cứu khi không thể nói hay dùng tay.</p>
+          <p className="font-title text-[3.5rem] leading-[1.05] tracking-wide">Help without a word or a hand.</p>
           <p className="mt-4 text-lg text-white/90">Cảm biến hàm nhận ra kiểu cắn riêng của từng bệnh nhân và báo ngay cho người chăm và bệnh viện.</p>
           <p className="mt-8 text-sm text-white/75">Bản thử nghiệm chạy trên tín hiệu mô phỏng.</p>
         </div>
       </div>
       <div className="flex items-center justify-center p-4 sm:p-6">
-        <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-border bg-card p-6 sm:p-8">
+        <form onSubmit={submit} className="glass w-full max-w-md rounded-2xl border border-white/60 p-6 shadow-[0_12px_32px_rgba(15,76,92,0.14)] sm:p-8">
           <div className="flex items-center gap-3">
             <Logo />
             <div>
-              <h1 className="font-title text-3xl leading-tight tracking-wide">PEEP AI</h1>
+              <h1 className="flex items-center gap-2.5 font-title text-3xl leading-tight tracking-wide">
+                PEEP AI
+                <span className="text-2xl font-light text-mutedfg/60" aria-hidden>|</span>
+                <img src="/vnpt-logo.svg" alt="VNPT AI" className="h-6 w-auto" />
+              </h1>
               <p className="text-base text-mutedfg">Bảng điều phối bệnh viện</p>
             </div>
           </div>
@@ -270,9 +271,9 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
+        <header className="glass z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/50 px-4 py-2 max-lg:sticky max-lg:top-0 max-lg:short:static sm:gap-x-4 sm:px-6">
           <span className="max-[359px]:hidden md:hidden"><Logo /></span>
-          <h1 className="font-headline text-2xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
+          <h1 className="text-2xl font-bold tracking-tight max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
           <DataChip state={state} />
           <span className="hidden lg:inline"><Chip tone="brand">Bản thử nghiệm</Chip></span>
           <div className="ml-auto flex items-center gap-3 sm:gap-4">
@@ -401,7 +402,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
           {/* Side panel from 1024px up; below that it takes the queue's place. */}
           <aside
             aria-label={sel ? "Chi tiết cảnh báo" : viewed ? "Hồ sơ bệnh nhân" : "Hoạt động"}
-            className={`w-full shrink-0 border-border bg-card lg:block lg:min-h-0 lg:w-[400px] lg:border-l xl:w-[460px] 2xl:w-[540px] ${panelOpen ? "" : "hidden"}`}
+            className={`glass w-full shrink-0 border-white/50 lg:block lg:min-h-0 lg:w-[400px] lg:border-l xl:w-[460px] 2xl:w-[540px] ${panelOpen ? "" : "hidden"}`}
           >
             {sel ? (
               <PatientPanel

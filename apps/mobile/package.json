@@ -14,6 +14,7 @@
     "@peep/types": "workspace:*",
     "expo": "~52.0.0",
     "expo-haptics": "~14.0.1",
+    "expo-linear-gradient": "~14.0.2",
     "expo-status-bar": "~2.0.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",

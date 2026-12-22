@@ -87,6 +87,7 @@ export class AlertService {
       this.deliver(alert, ["family_caregiver", "dispatcher"]);
     } else {
       this.deliver(alert, ["family_caregiver"]);
+      alert.escalatesAt = now + this.config.escalationTimeoutMs;
       const cancel = this.scheduler.after(this.config.escalationTimeoutMs, () => this.escalate(alert.id));
       this.escalations.set(alert.id, cancel);
     }
@@ -116,6 +117,7 @@ export class AlertService {
     if (!alert) return;
     if (alert.status === "acknowledged" || alert.status === "resolved" || alert.status === "cancelled") return;
     if (!alert.notified.includes("dispatcher")) alert.notified.push("dispatcher");
+    alert.escalatesAt = undefined; // it has escalated; no longer pending
     this.notifier.notify("dispatcher", alert.patientId, {
       type: "alert_escalated",
       at: this.clock.now(),
@@ -143,6 +145,7 @@ export class AlertService {
     alert.status = "cancelled";
     alert.outcome = "false_alarm";
     alert.resolvedAt = this.clock.now();
+    alert.escalatesAt = undefined;
     this.clearEscalation(alert.id);
     this.repo.saveAlert(alert);
     this.audit("system", "cancel_alert", alert.id);
@@ -155,6 +158,7 @@ export class AlertService {
     alert.status = "acknowledged";
     alert.acknowledgedAt = this.clock.now();
     alert.acknowledgedByUserId = userId;
+    alert.escalatesAt = undefined;
     this.clearEscalation(alert.id);
     this.repo.saveAlert(alert);
     this.audit(userId, "acknowledge_alert", alert.id);
@@ -177,6 +181,7 @@ export class AlertService {
     alert.status = "resolved";
     alert.outcome = outcome;
     alert.resolvedAt = this.clock.now();
+    alert.escalatesAt = undefined;
     this.clearEscalation(alert.id);
     this.repo.saveAlert(alert);
     this.audit(userId, "resolve_alert", alert.id);

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=390, initial-scale=1" />
+<title>PEEP AI · P5 Failed</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  body { width: 390px; min-height: 844px; font-size: 20px; }
+  .phone { position: relative; z-index: 1; min-height: 844px; display: flex; flex-direction: column; padding: 14px 16px 24px; gap: 16px; }
+  .sec { font-size: 17px; color: var(--text-secondary); }
+  svg.i { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .call { width: 240px; height: 240px; border-radius: 50%; background: var(--status-emergency); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 4px auto 0; border: none; box-shadow: 0 16px 40px rgba(198,40,40,.3); }
+  .call svg { width: 56px; height: 56px; }
+  .call b { font-size: 32px; font-weight: 700; }
+  .err { background: var(--status-emergency-soft); border: 1px solid var(--status-emergency); border-radius: 16px; padding: 16px; display: flex; gap: 12px; color: #7a1414; }
+  .err b { color: var(--status-emergency); }
+</style>
+</head>
+<body>
+<div class="bg-orbs"><b class="orb-1"></b><b class="orb-2"></b><b class="orb-3"></b></div>
+<div class="phone">
+  <div class="row" style="justify-content:space-between">
+    <span class="row" style="gap:8px"><svg width="26" height="26" viewBox="0 0 48 48" fill="none"><path d="M12 33c0-12 8-21 22-22" stroke="#0F4C5C" stroke-width="5" stroke-linecap="round"/><path d="M12 33c0-8 5-14 14-16" stroke="#2EC4B6" stroke-width="5" stroke-linecap="round"/><circle cx="13" cy="35" r="4.5" fill="#F4A261"/></svg><span class="wordmark" style="font-size:22px">PEEP AI</span></span>
+    <button class="btn btn-ghost" style="min-height:44px">EN</button>
+  </div>
+
+  <div class="glass" style="padding:14px;display:flex;align-items:center;gap:14px"><span class="ava lg">NA</span><span style="flex:1"><b style="font-size:21px">Nguyễn Thị A</b><br/><span class="sec">Phòng 204 · Khoa 3</span></span><button class="btn btn-secondary" style="min-height:48px">Đổi</button></div>
+
+  <!-- error, then the red button stays ready -->
+  <div class="err">
+    <svg class="i" width="24" height="24" viewBox="0 0 24 24" style="flex:none;margin-top:1px;stroke:#C62828"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h16.9a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+    <span style="font-size:18px"><b>Chưa gửi được.</b> Hãy bấm lại, hoặc nhờ người bên cạnh gọi 115.</span>
+  </div>
+
+  <p class="sec" style="text-align:center;margin:4px 0 0">● Đang lắng nghe…</p>
+  <button class="call" aria-label="Gọi cứu, thử lại">
+    <svg viewBox="0 0 24 24" stroke="#fff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 8-2 8h16s-2-2-2-8"/><path d="M10.5 20a2 2 0 0 0 3 0"/></svg>
+    <b>GỌI CỨU</b>
+  </button>
+  <p class="sec" style="text-align:center;margin:0">Bấm để thử gửi lại.</p>
+
+  <div style="flex:1"></div>
+  <p class="sec" style="text-align:center;font-size:15px">PEEP không thay thế số cấp cứu 115.</p>
+</div>
+</body>
+</html>

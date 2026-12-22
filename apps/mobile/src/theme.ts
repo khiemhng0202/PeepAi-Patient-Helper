@@ -26,12 +26,19 @@ export const colors = {
   warnsoft: "#FEF3C7",
   info: "#0369A1",
   infosoft: "#E0F2FE",
+  // Aqua gradient (over-water) + glass. Expo has no blur, so glass is a more
+  // opaque white that still reads over the gradient.
+  grad1: "#CFEFE6",
+  grad2: "#9AD4D6",
+  grad3: "#86B9E0",
+  glass: "rgba(255,255,255,0.82)",
+  glassBorder: "rgba(255,255,255,0.72)",
 };
 
 export const shared = StyleSheet.create({
   /** Page column: full width on phones, centred on tablets and web. */
   page: { flexGrow: 1, width: "100%", maxWidth: 560, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
-  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 16 },
+  card: { backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder, borderRadius: 16, padding: 16, shadowColor: "#0F4C5C", shadowOpacity: 0.12, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 2 },
   h1: { color: colors.fg, fontSize: 28, lineHeight: 36, fontWeight: "700" },
   h2: { color: colors.fg, fontSize: 22, lineHeight: 30, fontWeight: "700" },
   body: { color: colors.fg, fontSize: 20, lineHeight: 30 },
