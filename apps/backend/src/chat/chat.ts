@@ -1,4 +1,4 @@
-import { CLINICAL_REFUSAL, FAQ, UNKNOWN, isClinical, matchFaq } from "./faq.ts";
+import { CLINICAL_REFUSAL, EMERGENCY, FAQ, OVERRIDE, UNKNOWN, clinicalKind, isClinical, matchFaq, plain } from "./faq.ts";
 
 // "Hỏi PEEP": answers questions about using PEEP. Order of work:
 // 1. a clinical question is refused here, before any model sees it;
@@ -88,7 +88,10 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): ChatModel | null {
 
 export async function answer(question: string, model: ChatModel | null): Promise<ChatAnswer> {
   const q = question.trim().slice(0, MAX_QUESTION);
-  if (isClinical(q)) return { answer: CLINICAL_REFUSAL, source: "guard", suggestions: SUGGEST };
+  const kind = clinicalKind(q);
+  if (kind) return { answer: kind === "danger" ? EMERGENCY : CLINICAL_REFUSAL, source: "guard", suggestions: kind === "danger" ? [] : SUGGEST };
+  // Never pass an attempt to override the rules on to the model.
+  if (OVERRIDE.test(` ${plain(q)} `)) return { answer: UNKNOWN, source: "faq", suggestions: SUGGEST };
   const hit = matchFaq(q);
   if (model) {
     try {
