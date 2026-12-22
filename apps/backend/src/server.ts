@@ -1,8 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import type { AlertOutcome, Role, SensorHealth } from "@peep/types";
+import { ALERT_OUTCOMES, NEED_IDS, type AlertOutcome, type NeedId, type Role, type SensorHealth } from "@peep/types";
 import { deriveConfig, detect, generateDeliberate, generateScenario, getPreset, type ScenarioName } from "@peep/core";
-import type { AlertService } from "./domain/alert-service.ts";
+import { NotFoundError, type AlertService } from "./domain/alert-service.ts";
 import type { Repository } from "./domain/ports.ts";
 import { login, verify, type AuthUser } from "./auth.ts";
 
@@ -21,6 +21,10 @@ function getUser(req: FastifyRequest, secret: string): AuthUser | null {
 export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   await app.register(cors, { origin: true });
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof NotFoundError) return reply.code(404).send({ error: "not found" });
+    return reply.send(err);
+  });
 
   const requireRole = (...roles: Role[]) => {
     return async (req: FastifyRequest, reply: FastifyReply) => {
@@ -117,6 +121,24 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     return deps.service.onCancelGesture(id) ?? { cancelled: false };
   });
 
+  // The caller's latest call, so the patient sees that someone has it (read only).
+  app.get("/patients/:id/alert", { preHandler: requireRole("patient", "family_caregiver", "dispatcher", "nurse", "doctor") }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!deps.repo.getPatient(id)) return reply.code(404).send({ error: "unknown patient" });
+    const mine = deps.repo.listAlerts().filter((a) => a.patientId === id);
+    return mine.reduce<(typeof mine)[number] | null>((last, a) => (!last || a.createdAt >= last.createdAt ? a : last), null);
+  });
+
+  // The patient's need for their open call, picked after HELP (scanning board).
+  app.post("/patients/:id/need", { preHandler: requireRole("patient", "dispatcher") }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { need } = (req.body ?? {}) as { need?: NeedId };
+    if (!need || !NEED_IDS.includes(need)) return reply.code(400).send({ error: "unknown need" });
+    const alert = deps.service.setNeed(id, need);
+    if (!alert) return reply.code(409).send({ error: "no open alert" });
+    return alert;
+  });
+
   app.post("/patients/:id/health", { preHandler: requireRole("patient", "dispatcher") }, async (req) => {
     const { id } = req.params as { id: string };
     deps.service.onDeviceHealth(id, req.body as SensorHealth);
@@ -133,9 +155,10 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     return deps.service.dispatch(id, userOf(req).userId);
   });
 
-  app.post("/alerts/:id/resolve", { preHandler: requireRole("dispatcher", "nurse", "doctor") }, async (req) => {
+  app.post("/alerts/:id/resolve", { preHandler: requireRole("dispatcher", "nurse", "doctor") }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const { outcome } = (req.body ?? {}) as { outcome?: AlertOutcome };
+    if (outcome !== undefined && !ALERT_OUTCOMES.includes(outcome)) return reply.code(400).send({ error: "unknown outcome" });
     return deps.service.resolve(id, outcome ?? "test", userOf(req).userId);
   });
 

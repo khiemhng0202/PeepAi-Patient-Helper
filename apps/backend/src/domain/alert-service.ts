@@ -1,5 +1,10 @@
-import type { Alert, AlertOutcome, Role, SensorHealth } from "@peep/types";
+import type { Alert, AlertOutcome, NeedId, Role, SensorHealth } from "@peep/types";
 import type { AlertEvent, Clock, Hub, Notifier, Repository, Scheduler } from "./ports.ts";
+
+/** A request names an alert or patient that does not exist. The server answers 404. */
+export class NotFoundError extends Error {}
+
+const isClosed = (a: Alert) => a.status === "resolved" || a.status === "cancelled";
 
 export interface AlertConfig {
   /** Retract window: patient can cancel a provisional alert within this (D7). */
@@ -69,7 +74,7 @@ export class AlertService {
     }
 
     const patient = this.repo.getPatient(patientId);
-    if (!patient) throw new Error(`unknown patient: ${patientId}`);
+    if (!patient) throw new NotFoundError(`unknown patient: ${patientId}`);
     const now = this.clock.now();
 
     const alert: Alert = {
@@ -150,9 +155,14 @@ export class AlertService {
     return alert;
   }
 
+  /**
+   * The first person to acknowledge is kept. A late "on my way" never reopens a
+   * closed alert and never moves a dispatched one back to acknowledged.
+   */
   acknowledge(alertId: string, userId: string): Alert {
     const alert = this.require(alertId);
-    alert.status = "acknowledged";
+    if (isClosed(alert) || alert.acknowledgedAt != null) return alert;
+    if (alert.status !== "dispatched") alert.status = "acknowledged";
     alert.acknowledgedAt = this.clock.now();
     alert.acknowledgedByUserId = userId;
     this.clearEscalation(alert.id);
@@ -164,6 +174,7 @@ export class AlertService {
 
   dispatch(alertId: string, userId: string): Alert {
     const alert = this.require(alertId);
+    if (isClosed(alert) || alert.dispatchedAt != null) return alert;
     alert.status = "dispatched";
     alert.dispatchedAt = this.clock.now();
     this.repo.saveAlert(alert);
@@ -174,6 +185,7 @@ export class AlertService {
 
   resolve(alertId: string, outcome: AlertOutcome, userId: string): Alert {
     const alert = this.require(alertId);
+    if (isClosed(alert)) return alert; // the first outcome recorded stands
     alert.status = "resolved";
     alert.outcome = outcome;
     alert.resolvedAt = this.clock.now();
@@ -181,6 +193,18 @@ export class AlertService {
     this.repo.saveAlert(alert);
     this.audit(userId, "resolve_alert", alert.id);
     this.emit("alert_resolved", alert.patientId, alert);
+    return alert;
+  }
+
+  /** The patient picked what they need for their open call. Null when no call is open. */
+  setNeed(patientId: string, need: NeedId): Alert | null {
+    const alert = this.repo.getOpenAlertForPatient(patientId);
+    if (!alert) return null;
+    alert.need = need;
+    alert.needAt = this.clock.now();
+    this.repo.saveAlert(alert);
+    this.audit("system", "set_need", alert.id);
+    this.emit("alert_updated", patientId, alert);
     return alert;
   }
 
@@ -200,7 +224,7 @@ export class AlertService {
 
   private require(alertId: string): Alert {
     const alert = this.repo.getAlert(alertId);
-    if (!alert) throw new Error(`unknown alert: ${alertId}`);
+    if (!alert) throw new NotFoundError(`unknown alert: ${alertId}`);
     return alert;
   }
 }

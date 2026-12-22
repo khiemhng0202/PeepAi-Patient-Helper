@@ -4,7 +4,9 @@ import type { Alert } from "@peep/types";
 import * as Haptics from "expo-haptics";
 import { colors, shared } from "./theme";
 import type { Strings } from "./i18n";
-import { cancelGesture, DEMO_PATIENTS, getSignal, simulate, type PatientSignal, type Session } from "./api";
+import { cancelGesture, DEMO_PATIENTS, getSignal, latestAlert, setNeed, simulate, type PatientSignal, type Session } from "./api";
+import { NeedBoard } from "./NeedBoard";
+import { CallProgress } from "./CallProgress";
 import { SignalTrace } from "./SignalTrace";
 import { Button, Enter, Icon, Notice, PatternGlyph } from "./ui";
 
@@ -29,6 +31,8 @@ export function PatientScreen({ session, t }: { session: Session; t: Strings }) 
   const [canceling, setCanceling] = useState(false);
   const [signalFailed, setSignalFailed] = useState(false);
   const [signal, setSignal] = useState<PatientSignal | null>(null);
+  // The need board stays up after the cancel window, until the call is pulled back.
+  const [asking, setAsking] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => () => void (timer.current && clearInterval(timer.current)), []);
@@ -70,6 +74,7 @@ export function PatientScreen({ session, t }: { session: Session; t: Strings }) 
       const res = await simulate(session.token, patient.id, "help");
       if (res.helpDetected) {
         await buzz();
+        setAsking(true);
         setPhase("sent");
         startCountdown();
       } else {
@@ -92,6 +97,7 @@ export function PatientScreen({ session, t }: { session: Session; t: Strings }) 
       const res = (await cancelGesture(session.token, patient.id)) as Partial<Alert> | null;
       timer.current && clearInterval(timer.current);
       setPhase("idle");
+      if (res?.status === "cancelled") setAsking(false);
       setNote(res?.status === "cancelled" ? { tone: "ok", text: t.cancelled } : { tone: "danger", text: t.cancelTooLate });
     } catch {
       setNote({ tone: "danger", text: t.cancelFailed });
@@ -121,6 +127,7 @@ export function PatientScreen({ session, t }: { session: Session; t: Strings }) 
               key={p.id}
               onPress={() => {
                 setPatient(p);
+                setAsking(false);
                 setNote(null);
               }}
               disabled={phase !== "idle"}
@@ -168,6 +175,9 @@ export function PatientScreen({ session, t }: { session: Session; t: Strings }) 
           />
         </Enter>
       )}
+
+      {asking && <CallProgress key={`p-${patient.id}`} t={t} load={() => latestAlert(session.token, patient.id)} onClosed={() => setAsking(false)} />}
+      {asking && <NeedBoard key={patient.id} t={t} send={(need) => setNeed(session.token, patient.id, need)} onClosed={() => setAsking(false)} />}
 
       {note && <Notice tone={note.tone} icon={note.tone === "danger" ? "alert" : "check"} style={{ marginTop: 16 }}>{note.text}</Notice>}
 

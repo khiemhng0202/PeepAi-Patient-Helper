@@ -129,3 +129,44 @@ test("resolve records the outcome and closes the alert", () => {
   // the audit log recorded who resolved it
   assert.ok(repo.listAudit().some((e) => e.action === "resolve_alert" && e.actorUserId === "dispatcher-1"));
 });
+
+test("a late acknowledge never reopens a closed alert", () => {
+  const { repo, service } = setup();
+  repo.addPatient(patient("p-high", "high"));
+  const a = service.onHelpDetected("p-high");
+  service.resolve(a.id, "real_emergency", "u-disp");
+  const after = service.acknowledge(a.id, "u-care");
+  assert.equal(after.status, "resolved");
+  assert.equal(after.acknowledgedAt, undefined);
+});
+
+test("acknowledging a dispatched alert keeps it dispatched and records who answered", () => {
+  const { repo, service } = setup();
+  repo.addPatient(patient("p-high", "high"));
+  const a = service.onHelpDetected("p-high");
+  service.dispatch(a.id, "u-disp");
+  const after = service.acknowledge(a.id, "u-nurse");
+  assert.equal(after.status, "dispatched");
+  assert.equal(after.acknowledgedByUserId, "u-nurse");
+  assert.equal(service.acknowledge(a.id, "u-other").acknowledgedByUserId, "u-nurse", "first person kept");
+});
+
+test("the first outcome recorded stands", () => {
+  const { repo, service } = setup();
+  repo.addPatient(patient("p-high", "high"));
+  const a = service.onHelpDetected("p-high");
+  service.resolve(a.id, "real_emergency", "u-disp");
+  assert.equal(service.resolve(a.id, "test", "u-other").outcome, "real_emergency");
+});
+
+test("the patient's need is stored on the open alert and broadcast", () => {
+  const { repo, hub, clock, service } = setup();
+  repo.addPatient(patient("p-std", "standard"));
+  assert.equal(service.setNeed("p-std", "pain"), null, "no open call, nothing to attach to");
+  service.onHelpDetected("p-std");
+  clock.advance(2_000);
+  const a = service.setNeed("p-std", "thirst");
+  assert.equal(a?.need, "thirst");
+  assert.equal(a?.needAt, 3_000);
+  assert.equal(hub.events.at(-1)?.type, "alert_updated");
+});

@@ -4,7 +4,7 @@ import { getSignal, type PatientSignal } from "./api.ts";
 import { CloseDialog, DispatchDialog } from "./dialogs.tsx";
 import { EegSection } from "./EegMonitor.tsx";
 import { SignalMonitor } from "./SignalMonitor.tsx";
-import { CONDITION_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
+import { CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
 import { StatusChip, deviceText, type BoardEvent } from "./overview.tsx";
 import { Avatar, Button, Chip, ErrorNote, Icon, PatternGlyph } from "./ui.tsx";
 
@@ -89,6 +89,7 @@ export function PatientPanel({
   const timeline: { label: string; at?: number }[] = [
     { label: "Nhận tín hiệu HELP", at: alert.createdAt },
     { label: "Gửi tới người chăm / bệnh viện", at: alert.deliveredAt },
+    ...(alert.need ? [{ label: `Bệnh nhân báo cần: ${NEED_VI[alert.need].toLowerCase()}`, at: alert.needAt }] : []),
     { label: "Có người nhận", at: alert.acknowledgedAt },
     { label: "Điều xe cấp cứu", at: alert.dispatchedAt },
     alert.status === "cancelled"
@@ -120,6 +121,11 @@ export function PatientPanel({
             <Icon name="pin" className="mt-1 h-5 w-5" />
             <span className="min-w-0 break-words">{location || "Chưa có vị trí"}</span>
           </p>
+          {alert.need && (
+            <p className={`mt-2 rounded-lg px-3 py-2 text-lg font-semibold ${urgent ? "bg-white text-danger" : "bg-accentsoft text-accent"}`}>
+              Bệnh nhân báo cần: {NEED_VI[alert.need]}
+            </p>
+          )}
           {patient && (
             <p className={`mt-1 break-words ${urgent ? "" : "text-mutedfg"}`}>
               {conditionText(patient)}

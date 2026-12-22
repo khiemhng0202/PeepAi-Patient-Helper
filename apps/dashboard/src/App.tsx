@@ -14,6 +14,8 @@ import {
 import { PATTERN_HOW, PATTERN_VI, ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
 import { PatientPanel, PatientView } from "./panel.tsx";
+import { ShiftReport } from "./report.tsx";
+import { useBoardSound } from "./sound.tsx";
 import { Button, Chip, ErrorNote, Icon, Logo, PatternGlyph, type IconName } from "./ui.tsx";
 
 function useClock(): number {
@@ -134,6 +136,9 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   const applied = useRef(0);
   const now = useClock();
   const { token } = session;
+  const sound = useBoardSound(alerts, patients);
+  const onSound = useRef(sound.onEvent);
+  onSound.current = sound.onEvent;
 
   async function refetch() {
     // Reloads overlap (button, socket events, actions). An answer that arrives
@@ -179,6 +184,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
     socket.on("disconnect", onDrop);
     socket.on("connect_error", onDrop);
     socket.on("alert", (e: BoardEvent) => {
+      onSound.current(e);
       if (e?.type === "alert_escalated" || e?.type === "device_offline") setEvents((prev) => [...prev, e].slice(-30));
       void refetch();
     });
@@ -263,6 +269,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
         <nav aria-label="Điều hướng" className="flex w-full flex-col gap-2">
           <RailItem icon="queue" label="Cảnh báo" count={openAlerts.length} countLabel="đang mở" alerting={urgentCount > 0} onClick={() => goTo("alerts")} />
           <RailItem icon="patients" label="Bệnh nhân" count={patientCount} countLabel="đang theo dõi" onClick={() => goTo("patients")} />
+          <RailItem icon="clock" label="Bàn giao" count={alerts.length} countLabel="cuộc gọi" onClick={() => goTo("report")} />
         </nav>
         <button type="button" onClick={onLogout} className={`mt-auto ${RAIL_BUTTON}`}>
           <Icon name="exit" className="h-6 w-6" />
@@ -276,10 +283,11 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
           <h1 className="text-xl font-bold max-md:sr-only xl:text-3xl">Bảng điều phối</h1>
           <DataChip state={state} />
           <span className="hidden lg:inline"><Chip tone="brand">Bản thử nghiệm</Chip></span>
-          <div className="ml-auto flex items-center gap-3 sm:gap-4">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             {updatedAt && <span className="tnum hidden text-sm text-mutedfg lg:inline">Cập nhật lúc {lastSeen}</span>}
             <span className="hidden text-mutedfg md:inline">{ROLE_VI[session.user.role]}</span>
             <span className="tnum hidden text-lg font-semibold md:inline">{hms(now)}</span>
+            {sound.control}
             <Button icon="refresh" busy={refreshing} onClick={() => void refetch()} className="max-md:min-w-12 max-md:px-0">
               <span className="max-md:sr-only">Tải lại</span>
             </Button>
@@ -393,6 +401,8 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                       {renderRows(sorted.filter((a) => !isOpen(a)))}
                     </section>
                   )}
+
+                  {known && <ShiftReport alerts={alerts} patients={patients} now={now} />}
                 </>
               )}
             </div>

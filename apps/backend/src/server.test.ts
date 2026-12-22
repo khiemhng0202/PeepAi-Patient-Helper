@@ -142,3 +142,46 @@ test("a family caregiver cannot resolve from the dashboard (role gate)", async (
   assert.equal(res.statusCode, 403);
   await instance.close();
 });
+
+test("unknown ids answer 404 and a bad outcome answers 400, never 500", async () => {
+  const { instance } = await app();
+  const dispT = await token(instance, "disp1");
+  const patT = await token(instance, "pat1");
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  assert.equal((await instance.inject({ method: "POST", url: "/alerts/nope/ack", headers: auth(dispT) })).statusCode, 404);
+  assert.equal((await instance.inject({ method: "POST", url: "/patients/nope/help", headers: auth(patT) })).statusCode, 404);
+  const help = JSON.parse((await instance.inject({ method: "POST", url: "/patients/p-ward-204/help", headers: auth(patT) })).body);
+  const bad = await instance.inject({ method: "POST", url: `/alerts/${help.id}/resolve`, headers: auth(dispT), payload: { outcome: "bogus" } });
+  assert.equal(bad.statusCode, 400);
+  await instance.close();
+});
+
+test("/need attaches the patient's need to their open call", async () => {
+  const { instance } = await app();
+  const patT = await token(instance, "pat1");
+  const auth = { authorization: `Bearer ${patT}` };
+  const none = await instance.inject({ method: "POST", url: "/patients/p-ward-204/need", headers: auth, payload: { need: "pain" } });
+  assert.equal(none.statusCode, 409, "no open call yet");
+  await instance.inject({ method: "POST", url: "/patients/p-ward-204/help", headers: auth });
+  const bad = await instance.inject({ method: "POST", url: "/patients/p-ward-204/need", headers: auth, payload: { need: "pizza" } });
+  assert.equal(bad.statusCode, 400);
+  const ok = await instance.inject({ method: "POST", url: "/patients/p-ward-204/need", headers: auth, payload: { need: "breath" } });
+  assert.equal(JSON.parse(ok.body).need, "breath");
+  await instance.close();
+});
+
+test("/patients/:id/alert shows the caller the progress of their latest call", async () => {
+  const { instance } = await app();
+  const patT = await token(instance, "pat1");
+  const nurseT = await token(instance, "nurse1");
+  const pat = { authorization: `Bearer ${patT}` };
+  const none = await instance.inject({ method: "GET", url: "/patients/p-ward-204/alert", headers: pat });
+  assert.equal(none.body, "null");
+  const help = JSON.parse((await instance.inject({ method: "POST", url: "/patients/p-ward-204/help", headers: pat })).body);
+  await instance.inject({ method: "POST", url: `/alerts/${help.id}/ack`, headers: { authorization: `Bearer ${nurseT}` } });
+  const now = JSON.parse((await instance.inject({ method: "GET", url: "/patients/p-ward-204/alert", headers: pat })).body);
+  assert.equal(now.id, help.id);
+  assert.equal(now.status, "acknowledged");
+  assert.equal((await instance.inject({ method: "GET", url: "/patients/nope/alert", headers: pat })).statusCode, 404);
+  await instance.close();
+});

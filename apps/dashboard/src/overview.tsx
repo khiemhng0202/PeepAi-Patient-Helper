@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Alert, PatientProfile } from "@peep/types";
-import { CONDITION_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
+import { CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
 import { Avatar, Button, Chip, Icon, PatternGlyph, type IconName, type Tone } from "./ui.tsx";
 
 // Overview parts of the board: the status band, the patient list and the
@@ -12,6 +12,7 @@ export interface BoardEvent {
   at: number;
   patientId: string;
   health?: { connected: boolean; batteryPct: number | null };
+  alert?: Alert;
 }
 
 /**
@@ -155,6 +156,7 @@ export function AlertRow({
             <span className="break-words text-lg font-semibold">{name}</span>
             {urgent && <Chip tone="danger" icon="alert" solid>KHẨN</Chip>}
             {alert.repeatCount > 0 && <Chip>Gọi {alert.repeatCount + 1} lần</Chip>}
+            {alert.need && <Chip tone="brand">Cần: {NEED_VI[alert.need]}</Chip>}
           </span>
           <span className="mt-1 block break-words text-base text-mutedfg">
             {patientLocation(patient)} · {PATTERN_VI[patient?.helpPatternId ?? ""] ?? "HELP"}
@@ -249,6 +251,7 @@ function entriesOf(alerts: Alert[], events: BoardEvent[]): Entry[] {
       if (at != null) out.push({ key: `${a.id}-${text}`, at, icon, tone, text, patientId: a.patientId });
     };
     add(a.createdAt, "alert", "bg-dangersoft text-danger", "Gọi cứu");
+    if (a.need) add(a.needAt, "bell", "bg-accentsoft text-accent", `Báo cần: ${NEED_VI[a.need].toLowerCase()}`);
     add(a.acknowledgedAt, "check", "bg-infosoft text-info", "Đã có người nhận");
     add(a.dispatchedAt, "truck", "bg-infosoft text-info", "Đã điều xe cấp cứu");
     if (a.status === "cancelled") add(a.resolvedAt, "close", "bg-raised text-mutedfg", "Bệnh nhân hủy, báo giả");

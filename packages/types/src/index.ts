@@ -121,6 +121,15 @@ export type AlertStatus =
   | "cancelled";
 
 export type AlertOutcome = "real_emergency" | "false_alarm" | "test";
+export const ALERT_OUTCOMES: readonly AlertOutcome[] = ["real_emergency", "false_alarm", "test"];
+
+/**
+ * What the patient says they need, picked after the HELP call (optional). The
+ * list follows the items ICU and stroke patients use most on communication
+ * boards: pain, breathing, thirst, position, toilet, temperature, fear.
+ */
+export type NeedId = "pain" | "breath" | "thirst" | "position" | "toilet" | "temperature" | "fear" | "other";
+export const NEED_IDS: readonly NeedId[] = ["pain", "breath", "thirst", "position", "toilet", "temperature", "fear", "other"];
 
 export interface Alert {
   id: string;
@@ -135,6 +144,9 @@ export interface Alert {
   dispatchedAt?: number;
   resolvedAt?: number;
   outcome?: AlertOutcome;
+  /** Latest need the patient picked for this call, if any. */
+  need?: NeedId;
+  needAt?: number;
   notified: Role[]; // who was alerted (caregiver first, hospital on escalation or immediately)
 }
 

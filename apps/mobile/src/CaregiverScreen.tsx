@@ -105,6 +105,7 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
             </Wrap>
             <Text style={styles.name} accessibilityRole="header">{nameOf(a.patientId)}</Text>
             <Text style={styles.where}>{whereOf(a.patientId)}</Text>
+            {a.need && <Text style={styles.need}>{t.needLabel} {t[`need_${a.need}` as keyof Strings]}</Text>}
             {a.repeatCount > 0 && <Text style={styles.repeat}>{t.calledTimes.replace("{n}", String(a.repeatCount + 1))}</Text>}
 
             {acked ? (
@@ -140,6 +141,7 @@ const styles = StyleSheet.create({
   age: { color: colors.fg, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   name: { color: colors.fg, fontSize: 22, lineHeight: 30, fontWeight: "700", marginTop: 10 },
   where: { color: colors.mutedfg, fontSize: 17, lineHeight: 24 },
+  need: { color: colors.accent, backgroundColor: colors.accentsoft, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, fontSize: 19, lineHeight: 26, fontWeight: "700", marginTop: 8, alignSelf: "flex-start" },
   repeat: { color: colors.danger, fontSize: 17, lineHeight: 24, fontWeight: "700", marginTop: 4 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
   callBtn: { flexGrow: 1, flexBasis: 140 },

@@ -1,4 +1,4 @@
-import type { Alert, Role, SensorSample } from "@peep/types";
+import type { Alert, NeedId, Role, SensorSample } from "@peep/types";
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -33,6 +33,12 @@ export const DEMO_PATIENTS = [
   { id: "p-ward-211", name: "Lê Thị C", help: "Cắn – dừng – cắn", where: "Phòng 211 · Khoa 3" },
 ];
 
+async function get<T>(path: string, token: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json() as Promise<T>;
+}
+
 async function post<T>(path: string, token: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
@@ -59,6 +65,11 @@ export const simulate = (token: string, patientId: string, scenario: string) =>
 
 export const cancelGesture = (token: string, patientId: string) =>
   post<unknown>(`/patients/${patientId}/cancel`, token);
+
+export const setNeed = (token: string, patientId: string, need: NeedId) =>
+  post<Alert>(`/patients/${patientId}/need`, token, { need });
+
+export const latestAlert = (token: string, patientId: string) => get<Alert | null>(`/patients/${patientId}/alert`, token);
 
 export const ackAlert = (token: string, alertId: string) => post<Alert>(`/alerts/${alertId}/ack`, token);
 
