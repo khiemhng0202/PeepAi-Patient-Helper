@@ -1,0 +1,17 @@
+# Render Blueprint for the PEEP backend (Docker). Deploy: New > Blueprint,
+# point at this repo. Set LLM_API_KEY only if you wire the dashboard assistant.
+# Note: the store is in-memory, so accounts/alerts reset on every deploy/restart
+# until Postgres (M2) is connected.
+services:
+  - type: web
+    name: peep-backend
+    runtime: docker
+    dockerfilePath: ./apps/backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
