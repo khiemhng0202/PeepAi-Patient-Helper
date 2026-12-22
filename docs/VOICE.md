@@ -24,11 +24,13 @@ Trạng thái: bản thử với dữ liệu mô phỏng. Chưa thử với micr
 
 ## "PEEP ơi" chạy thế nào
 
-- Máy so tiếng nói với 3 mẫu đã ghi, ngay trên điện thoại (`wakeWord.ts`). Không mô hình, không khóa API, không gửi mạng. Mẫu lưu dưới dạng số, không nghe lại được, có nút xóa.
+- Máy so tiếng nói với 3 đến 5 mẫu đã ghi, ngay trên điện thoại (`wakeWord.ts`). Không mô hình, không khóa API, không gửi mạng. Mẫu lưu dưới dạng số, không nghe lại được, có nút xóa.
 - Chỉ nhận người đã ghi mẫu, tối đa 4 giọng. Phát âm không rõ vẫn dùng được nếu lần nào cũng giống nhau.
+- Ghi mẫu: máy tự chọn 3 lần giống nhau nhất. Một lần ho hay nói lệch chỉ tốn thêm một lần nói, không phải ghi lại từ đầu.
+- Nói mà máy chưa chắc thì không mở. Nói lại trong 7 giây thì máy nhận, vì người không được nghe thường gọi lại.
 - Nghe "PEEP ơi" mà không nghe được câu sau vì mất mạng hay lỗi: đếm ngược 10 giây rồi gọi cứu. Chỉ có im lặng thì bỏ qua.
 - Luôn có dòng "Đang chờ PEEP ơi" trên màn hình khi micro đang mở.
-- Đo bằng 2 giọng máy tính tiếng Anh, mỗi giọng ghi 3 mẫu: phòng yên nhận 24/24, ồn vừa 20/24, ồn nhiều 10/24; nhận nhầm 3/80 câu ở phòng yên, 1/80 ở hai mức ồn; giọng chưa ghi mẫu 0/30. Ngưỡng được chỉnh trên chính các câu này, nên **số thật sẽ khác**. Chưa đo với người Việt thật.
+- Đo lại sau lần thử giọng thật đầu tiên bị từ chối. Bộ thử là 2 giọng máy tính tiếng Anh, 48 lần nói cố ý không đều (nhanh, chậm, ngắt giữa chừng, to, nhỏ, vang), có tiếng ồn: ghi mẫu thành công 36/36 (cách cũ 15/48), nói một lần nhận 75%, trong hai lần nhận 94%. Nhận nhầm khoảng 2% câu thường, 23% câu nghe gần giống ("deep voice", "hey boy"), 0,3% khi người lạ nói đúng câu gọi. Ngưỡng được chỉnh trên chính bộ này, nên **số thật sẽ khác**. Chưa đo với nhiều người Việt thật.
 - App phải đang mở, màn hình sáng. Muốn nghe khi khóa máy cần bản cài Android có dịch vụ nền; iPhone hạn chế hơn. Lựa chọn: `react-native-nitro-wakeword` (mã nguồn mở) hoặc Picovoice Porcupine (trả phí).
 
 ## Quản lý rủi ro
@@ -43,7 +45,7 @@ Trạng thái: bản thử với dữ liệu mô phỏng. Chưa thử với micr
 | Ti vi, máy thở, tiếng ồn | So với nền phòng 20 giây gần nhất; cần 3 tiếng tách rời | Ho từng cơn dài hoặc cãi nhau lớn có thể gây gọi nhầm |
 | Màn hình tắt, app bị đóng | Giữ màn hình sáng khi đang nghe; báo khi micro mất | Trình duyệt chạy nền không nghe được; cần app cài trên máy |
 | Tự gọi 115 | Không bao giờ; chỉ hiện nút để người chạm | |
-| Tự mở micro vì nghe nhầm "PEEP ơi" | Có tiếng ting và dòng báo; im lặng thì tự đóng; muốn gọi vẫn qua đếm ngược | Câu nghe gần giống, ti vi |
+| Tự mở micro vì nghe nhầm "PEEP ơi" | Có tiếng ting và dòng báo; im lặng thì tự đóng; muốn gọi vẫn qua đếm ngược. Nếu máy nghe nhầm rồi có người nói câu không hiểu được, máy vẫn đếm ngược 10 giây và gọi, trừ khi bấm dừng | Câu nghe gần giống, ti vi |
 | Không nhận ra "PEEP ơi" | Các nút, kêu 3 tiếng và cách cắn vẫn dùng được | Phòng ồn, giọng đổi khi mệt hoặc hoảng |
 | Lộ dữ liệu | PEEP không ghi, không lưu âm thanh; nhận giọng ngay trên máy khi trình duyệt có sẵn tiếng Việt; có câu nhắc đừng nói tên hay bệnh | Chrome thường gửi âm thanh tới dịch vụ của Google |
 | Nói "không ai cần giúp" khi chưa tải xong | SmartBot trả lời là chưa biết chắc | |

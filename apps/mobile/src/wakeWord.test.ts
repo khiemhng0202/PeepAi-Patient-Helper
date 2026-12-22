@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { heard, learn, phraseCutter, type Phrase } from "./wakeWord.ts";
+import { enroll, heard, learn, phraseCutter, wakeListener, type Phrase } from "./wakeWord.ts";
 
 // Made-up "words": a buzzing voice whose resonances glide between vowel positions.
 const RATE = 16000;
@@ -63,3 +63,28 @@ test("words said in the same breath are reported as more", () => {
 });
 
 test("nobody recorded, nobody recognised", () => assert.equal(heard([], one(PEEP_OI)), "no"));
+
+test('a pause between "PEEP" and "ơi" is still one phrase, and still heard', () => {
+  const [first, ...rest] = PEEP_OI;
+  // "PEEP" keeps its closing sound; only silence is added after it.
+  const split = phrases(sound([600, [first!, [30, 300, 1900]], 250, rest, 700]));
+  assert.equal(split.length, 1);
+  assert.equal(heard([model], split[0]!), "yes");
+});
+
+test("one bad take costs one more take, not a restart", () => {
+  const good = [one(PEEP_OI), one(PEEP_OI, { speed: 0.9 }), one(PEEP_OI, { speed: 1.1 })];
+  assert.equal(enroll([good[0]!, one(OTHER), good[1]!]), null);
+  assert.equal(enroll([good[0]!, one(OTHER), good[1]!, good[2]!])?.used, 4);
+});
+
+test("a near miss counts only when repeated soon after", () => {
+  const p = one(PEEP_OI, { speed: 0.85, pitch: 150 });
+  // Find a model for which this take is just outside the limit.
+  const tight = Array.from({ length: 200 }, (_, i) => ({ ...model, limit: 2.2 - i * 0.01 })).find((m) => heard([m], p) === "no")!;
+  assert.ok(tight);
+  const soon = wakeListener([tight]);
+  assert.deepEqual([soon(p, 0), soon(p, 3000)], ["no", "yes"]);
+  const late = wakeListener([tight]);
+  assert.deepEqual([late(p, 0), late(p, 20000)], ["no", "no"]);
+});

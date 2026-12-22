@@ -22,14 +22,18 @@ export interface WakeModel {
 }
 
 const DIMS = 12;
+/** Recordings kept for one voice. */
+const KEEP = 5;
 const MELS = 24;
 const STEP_S = 0.01;
 const WINDOW_S = 0.025;
-const MIN_FRAMES = 25;
+const MIN_FRAMES = 16;
 /** Longer than this is talk or television, not a call. */
 const MAX_FRAMES = 350;
-/** This much quiet ends a phrase. */
-const GAP_FRAMES = 25;
+/** This much quiet ends a phrase. Longer than the pause people leave between "PEEP" and "ơi". */
+const GAP_FRAMES = 45;
+/** Steps this far below the loudest one are pauses or breath, and are left out. */
+const PAUSE_DB = 26;
 
 const mel = (hz: number) => 2595 * Math.log10(1 + hz / 700);
 const unmel = (m: number) => 700 * (10 ** (m / 2595) - 1);
@@ -113,16 +117,17 @@ function cepstra(frames: Frame[], noise: Float64Array): number[][] {
 }
 const FLOOR = 0.02;
 
-/** Remove the average, which carries the microphone and the room, and add how the sound moves. */
+/** Even out the average and the spread, which carry the microphone, the room and the mood, and add how the sound moves. */
 function shape(input: Frame[], noise: Float64Array): Template {
   const frames = cepstra(input, noise);
   const mean = new Array<number>(DIMS).fill(0);
   for (const f of frames) for (let d = 0; d < DIMS; d++) mean[d]! += f[d]! / frames.length;
-  const base = frames.map((f) => f.map((v, d) => v - mean[d]!));
+  const sd = mean.map((m, d) => Math.sqrt(frames.reduce((a, f) => a + (f[d]! - m) ** 2, 0) / frames.length) + 0.15);
+  const base = frames.map((f) => f.map((v, d) => (0.8 * (v - mean[d]!)) / sd[d]!));
   return base.map((b, i) => {
     const p = base[Math.max(0, i - 2)]!;
     const n = base[Math.min(base.length - 1, i + 2)]!;
-    return [...b, ...n.map((v, d) => (v - p[d]!) * 0.8)].map((v) => Math.round(v * 1000) / 1000);
+    return [...b, ...n.map((v, d) => v - p[d]!)].map((v) => Math.round(v * 1000) / 1000);
   });
 }
 
@@ -189,11 +194,14 @@ export function phraseCutter(rate: number, onPhrase: (p: Phrase) => void) {
         if (run.length > MAX_FRAMES + GAP_FRAMES) tooLong = true;
         if (tooLong) run = run.slice(-1);
         if (quiet >= GAP_FRAMES) {
-          const said = run.slice(0, run.length - GAP_FRAMES + 3);
+          const all = run.slice(0, run.length - GAP_FRAMES + 3);
+          const peak = Math.max(...all.map((x) => x.db));
+          // How long the pause is, and where exactly the sound starts, differ every time.
+          const said = all.filter((x) => x.db > Math.max(peak - PAUSE_DB, base + 6));
           if (!tooLong && said.length >= MIN_FRAMES) {
             const room = noise.slice();
             onPhrase({ frames: said.length, cut: (n) => shape(said.slice(0, n), room) });
-          };
+          }
           run = [];
           recent = [];
           tooLong = false;
@@ -204,19 +212,52 @@ export function phraseCutter(rate: number, onPhrase: (p: Phrase) => void) {
   };
 }
 
-/** Build a model from three recordings, or null when they do not sound alike. */
+/** The same sounds in the wrong order: what a different phrase in this voice looks like. */
+const backwards = (t: Template): Template => [...t].reverse().map((v) => v.map((x, d) => (d < DIMS ? x : -x)));
+const swapped = (t: Template): Template => [...t.slice(t.length >> 1), ...t.slice(0, t.length >> 1)];
+const average = (l: number[]) => l.reduce((x, y) => x + y, 0) / l.length;
+
+/**
+ * Build a model from recordings, or null when they do not sound alike. "Alike" is judged
+ * against this person's own voice: the takes must be clearly nearer to each other than to
+ * the same sounds in another order. That also sets how much variation is allowed later.
+ */
 export function learn(templates: Template[]): WakeModel | null {
-  const d: number[] = [];
-  templates.forEach((a, i) => templates.slice(i + 1).forEach((b) => d.push(distance(a, b))));
-  if (templates.length < 3 || Math.max(...d) > TOO_DIFFERENT) return null;
-  const mean = d.reduce((x, y) => x + y, 0) / d.length;
-  // A person who says it less evenly gets a little more room.
-  return { templates, limit: Math.min(1.3, Math.max(1.2, mean * 1.5)) };
+  if (templates.length < 3) return null;
+  const same: number[] = [];
+  const other: number[] = [];
+  templates.forEach((a, i) =>
+    templates.forEach((b, j) => {
+      if (j > i) same.push(distance(a, b));
+      if (i !== j) other.push(Math.min(distance(backwards(a), b), distance(swapped(a), b)));
+    }),
+  );
+  const near = average(same);
+  const far = average(other.filter(Number.isFinite));
+  if (!(near < far * 0.8)) return null;
+  return { templates, limit: Math.min(2.2, Math.max(1.1, near + (far - near) * 0.45)) };
 }
-/** For the beginning of a longer sentence, whatever the person: a longer sound has more chances to match by accident. */
-const STRICT = 1.2;
-/** Recordings further apart than this are not the same phrase. */
-const TOO_DIFFERENT = 1.6;
+
+/** Pick the three takes that agree best, so one cough or slip does not spoil the others. */
+export function enroll(takes: Phrase[]): { model: WakeModel; used: number } | null {
+  const t = takes.map((p) => p.cut(p.frames));
+  for (let n = 3; n <= t.length; n++) {
+    let best: WakeModel | null = null;
+    let score = Infinity;
+    for (let a = 0; a < n - 2; a++)
+      for (let b = a + 1; b < n - 1; b++) {
+        const three = [t[a]!, t[b]!, t[n - 1]!];
+        const m = learn(three);
+        const d = distance(three[0]!, three[1]!) + distance(three[0]!, three[2]!) + distance(three[1]!, three[2]!);
+        if (m && d < score) [best, score] = [m, d];
+      }
+    if (best) {
+      const extra = t.slice(0, KEEP).filter((x) => !best!.templates.includes(x) && closeness(best!, x) <= best!.limit);
+      return { model: { ...best, templates: [...best.templates, ...extra].slice(0, KEEP) }, used: n };
+    }
+  }
+  return null;
+}
 
 /** Distance to the recordings: the average of the two closest, so one odd recording cannot decide alone. */
 export function closeness(m: WakeModel, t: Template): number {
@@ -226,16 +267,30 @@ export function closeness(m: WakeModel, t: Template): number {
 
 /**
  * Was the phrase said? "more" means words followed in the same breath ("PEEP ơi cứu tôi"):
- * only the beginning is compared then.
+ * only the beginning is compared then, more strictly, because a longer sound has more
+ * chances to match by accident.
  */
 export function heard(models: WakeModel[], p: Phrase): "no" | "yes" | "more" {
   for (const m of models) {
-    if (p.frames <= 200 && closeness(m, p.cut(p.frames)) <= m.limit) return "yes";
-    const usual = m.templates.reduce((x, t) => x + t.length, 0) / m.templates.length;
-    for (const k of [0.55, 0.65, 0.75, 0.85, 1]) {
-      const n = Math.round(usual * k);
-      if (p.frames > usual * 1.3 && closeness(m, p.cut(n)) <= STRICT) return "more";
-    }
+    if (closeness(m, p.cut(p.frames)) <= m.limit) return "yes";
+    const usual = average(m.templates.map((t) => t.length));
+    if (p.frames > usual * 1.3) for (const k of [0.65, 0.8, 1]) if (closeness(m, p.cut(Math.round(usual * k))) <= m.limit * 0.85) return "more";
   }
   return "no";
+}
+
+/**
+ * Listens for the phrase over time. People who are not heard say it again, so two near
+ * misses within a few seconds count as a call, although one alone does not.
+ */
+export function wakeListener(models: WakeModel[]) {
+  let missedAt = -Infinity;
+  return (p: Phrase, now: number): "no" | "yes" | "more" => {
+    const h = heard(models, p);
+    if (h !== "no") return (missedAt = -Infinity), h;
+    if (!models.some((m) => closeness(m, p.cut(p.frames)) <= m.limit * 1.2)) return "no";
+    const again = now - missedAt < 7000;
+    missedAt = again ? -Infinity : now;
+    return again ? "yes" : "no";
+  };
 }

@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import { cryDetector } from "./voiceIntent";
-import { heard as wakeHeard, phraseCutter, type Phrase, type WakeModel } from "./wakeWord";
+import { phraseCutter, wakeListener, type Phrase, type WakeModel } from "./wakeWord";
 
 // The browser's microphone and voice. Everything here is optional: on a phone or browser
 // without it the functions report "unavailable" and the buttons stay the way to call.
@@ -164,6 +164,8 @@ export interface EarOptions {
   onCries?: (n: number) => void;
   onCry?: () => void;
   onPhrase?: (p: Phrase) => void;
+  /** Loudness of the microphone, in dB. */
+  onLevel?: (db: number) => void;
   /** false: the browser waits for a touch before it lets the page listen. */
   onState?: (running: boolean) => void;
   onLost?: () => void;
@@ -183,10 +185,11 @@ export async function openEars(o: EarOptions): Promise<() => void> {
   const c = new (w.AudioContext ?? w.webkitAudioContext)();
   const cry = cryDetector();
   let shown = 0;
+  const listen = wakeListener(o.models);
   const cutter = phraseCutter(c.sampleRate, (p) => {
     o.onPhrase?.(p);
     if (o.models.length === 0) return;
-    const h = wakeHeard(o.models, p);
+    const h = listen(p, Date.now());
     if (h !== "no") o.onWake?.(h === "more");
   });
   // A ScriptProcessor keeps running when the tab is in the background; timers there do not.
@@ -196,10 +199,13 @@ export async function openEars(o: EarOptions): Promise<() => void> {
     if (speaking || Date.now() < chimeUntil) return cry.reset(), cutter.reset();
     const x: Float32Array = e.inputBuffer.getChannelData(0);
     if (o.models.length > 0 || o.onPhrase) cutter.push(x);
-    if (!o.cries) return;
+    if (!o.cries && !o.onLevel) return;
     let sum = 0;
     for (const v of x) sum += v * v;
-    const r = cry.push(Date.now(), 20 * Math.log10(Math.sqrt(sum / x.length) + 1e-7));
+    const db = 20 * Math.log10(Math.sqrt(sum / x.length) + 1e-7);
+    o.onLevel?.(db);
+    if (!o.cries) return;
+    const r = cry.push(Date.now(), db);
     if (r.cries !== shown) o.onCries?.((shown = r.cries));
     if (r.call) o.onCry?.();
   };
