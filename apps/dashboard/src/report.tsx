@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Alert, NeedId, PatientProfile } from "@peep/types";
-import { NEED_VI, OUTCOME_VI, STATUS_VI, age, hms, isOpen, patientLocation } from "./labels.ts";
+import { NEED_VI, needVi, OUTCOME_VI, STATUS_VI, age, hms, isOpen, patientLocation } from "./labels.ts";
 import { Button, Chip } from "./ui.tsx";
 
 // Shift summary and handover note, worked out from the alerts the board already
@@ -50,7 +50,7 @@ export function handoverText(alerts: Alert[], patients: Record<string, PatientPr
   if (s.medianAck != null) lines.push(`Thời gian đến lúc có người nhận: trung vị ${age(s.medianAck)}, lâu nhất ${age(s.maxAck!)}.`);
   if (s.open.length) {
     lines.push("", "CẦN THEO DÕI TIẾP:");
-    for (const a of s.open) lines.push(`- ${who(a.patientId)}: ${STATUS_VI[a.status].toLowerCase()}, gọi lúc ${hms(a.createdAt)}${a.need ? `, cần ${NEED_VI[a.need].toLowerCase()}` : ""}.`);
+    for (const a of s.open) lines.push(`- ${who(a.patientId)}: ${STATUS_VI[a.status].toLowerCase()}, gọi lúc ${hms(a.createdAt)}${a.need ? `, cần ${needVi(a).toLowerCase()}` : ""}.`);
   }
   if (s.review.length) {
     lines.push("", "ĐỀ NGHỊ BÁC SĨ XEM LẠI MẪU GỌI CỨU:");

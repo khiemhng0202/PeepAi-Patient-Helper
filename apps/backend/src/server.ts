@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import cors from "@fastify/cors";
 import {
   ALERT_OUTCOMES,
+  NEED_DETAILS,
   NEED_IDS,
   type Alert,
   type AlertOutcome,
@@ -10,6 +11,7 @@ import {
   type Fatigue,
   type JawControl,
   type LocationType,
+  type NeedDetailId,
   type NeedId,
   type PatientProfile,
   type Role,
@@ -38,6 +40,7 @@ import {
   verifyPassword,
   type AuthUser,
 } from "./auth.ts";
+import { isPushEndpoint, type PushNotifier } from "./adapters/push.ts";
 import { MAX_QUESTION, answer, type ChatModel } from "./chat/chat.ts";
 
 export interface ServerDeps {
@@ -46,6 +49,8 @@ export interface ServerDeps {
   secret: string;
   /** Hosted model for "Hỏi PEEP"; null or absent means the local FAQ only. */
   chatModel?: ChatModel | null;
+  /** Rings a caregiver's phone when the app is closed. */
+  push?: PushNotifier;
 }
 
 const PAIR_CODE_TTL_MS = 10 * 60_000;
@@ -242,10 +247,37 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     const alert = deps.repo.getOpenAlertForPatient(pid) ?? deps.repo.mostRecentAlertForPatient(pid) ?? null;
     let answeredBy: { name?: string; role?: Role; at: number } | null = null;
     if (alert?.acknowledgedByUserId && alert.acknowledgedAt != null) {
-      answeredBy = { name: nameOf(alert.acknowledgedByUserId), role: roleOf(alert.acknowledgedByUserId), at: alert.acknowledgedAt };
+      answeredBy = { name: nameOf(alert.acknowledgedByUserId), role: roleOf(alert.acknowledgedByUserId), at: alert.renewedAt ?? alert.acknowledgedAt };
     }
-    return { alert, answeredBy };
+    const arrivedBy = alert?.arrivedByUserId && alert.arrivedAt != null ? { name: nameOf(alert.arrivedByUserId), role: roleOf(alert.arrivedByUserId), at: alert.arrivedAt } : null;
+    return { alert, answeredBy, arrivedBy };
   });
+
+  // ---------- push: a caregiver's phone, app closed ----------
+  const { push } = deps;
+  if (push) {
+    const endpointOf = (req: FastifyRequest) => (req.body as { endpoint?: unknown } | null)?.endpoint;
+    const tested = new Map<string, number>();
+    app.get("/push/key", { preHandler: requireRole("family_caregiver") }, async () => ({ key: push.publicKey }));
+    app.post("/me/push", { preHandler: requireRole("family_caregiver") }, async (req, reply) => {
+      const endpoint = endpointOf(req);
+      if (!isPushEndpoint(endpoint)) return reply.code(400).send({ error: "unknown push service" });
+      push.add(userOf(req).userId, endpoint);
+      return { ok: true };
+    });
+    app.post("/me/push/remove", { preHandler: requireRole("family_caregiver") }, async (req) => {
+      const endpoint = endpointOf(req);
+      if (typeof endpoint === "string") push.remove(userOf(req).userId, endpoint);
+      return { ok: true };
+    });
+    // Rings only the phones of the person asking.
+    app.post("/me/push/test", { preHandler: requireRole("family_caregiver") }, async (req, reply) => {
+      const { userId } = userOf(req);
+      if (Date.now() - (tested.get(userId) ?? 0) < 5_000) return reply.code(429).send({ error: "wait a moment" });
+      tested.set(userId, Date.now());
+      return { sent: await push.ring(userId) };
+    });
+  }
 
   // ---------- patients ----------
   app.get("/patients", { preHandler: requireRole(...STAFF) }, async () => deps.repo.listPatients().map(withHealth));
@@ -353,9 +385,10 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
   app.post("/patients/:id/need", { preHandler: requireRole("patient", "dispatcher") }, async (req, reply) => {
     const r = resolvePatientId(userOf(req), (req.params as { id: string }).id);
     if ("code" in r) return reply.code(r.code).send({ error: "forbidden" });
-    const { need } = (req.body ?? {}) as { need?: NeedId };
+    const { need, detail } = (req.body ?? {}) as { need?: NeedId; detail?: NeedDetailId };
     if (!need || !NEED_IDS.includes(need)) return reply.code(400).send({ error: "unknown need" });
-    const alert = deps.service.setNeed(r.id, need);
+    if (detail !== undefined && !NEED_DETAILS[need]?.includes(detail)) return reply.code(400).send({ error: "unknown detail" });
+    const alert = deps.service.setNeed(r.id, need, detail);
     if (!alert) return reply.code(409).send({ error: "no open alert" });
     return alert;
   });
@@ -382,6 +415,15 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     if (!alert) return reply.code(404).send({ error: "not found" });
     if (!canReachAlert(userOf(req), alert)) return reply.code(403).send({ error: "forbidden" });
     return deps.service.acknowledge(id, userOf(req).userId);
+  });
+
+  // "I am with the patient": stops the arrival reminders, does not close the call.
+  app.post("/alerts/:id/arrive", { preHandler: requireRole("family_caregiver", ...STAFF) }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const alert = deps.repo.getAlert(id);
+    if (!alert) return reply.code(404).send({ error: "not found" });
+    if (!canReachAlert(userOf(req), alert)) return reply.code(403).send({ error: "forbidden" });
+    return deps.service.arrive(id, userOf(req).userId);
   });
 
   app.post("/alerts/:id/dispatch", { preHandler: requireRole(...STAFF) }, async (req) => {

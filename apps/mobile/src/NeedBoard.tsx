@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { NeedId } from "@peep/types";
+import type { NeedDetailId, NeedId } from "@peep/types";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { Button, Enter, Notice } from "./ui";
+import { needText } from "./voiceAnswers";
 
 // A scanning board for patients who cannot tap: the highlight steps through the
 // needs and one bite picks the lit one. "Bite" is a button here because the
@@ -12,9 +13,9 @@ import { Button, Enter, Notice } from "./ui";
 const NEEDS: NeedId[] = ["pain", "breath", "thirst", "position", "toilet", "temperature", "fear", "other"];
 const STEP_MS = 1800;
 
-export function NeedBoard({ t, initial, send, onClosed }: { t: Strings; /** Already sent, e.g. by voice. */ initial?: NeedId; send: (need: NeedId) => Promise<unknown>; onClosed: () => void }) {
+export function NeedBoard({ t, initial, send, onClosed }: { t: Strings; /** Already sent, e.g. by voice. */ initial?: { need: NeedId; detail?: NeedDetailId }; send: (need: NeedId) => Promise<unknown>; onClosed: () => void }) {
   const [lit, setLit] = useState(0);
-  const [chosen, setChosen] = useState<NeedId | null>(initial ?? null);
+  const [chosen, setChosen] = useState<NeedId | null>(initial?.need ?? null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const label = (n: NeedId) => t[`need_${n}` as keyof Strings];
@@ -43,7 +44,7 @@ export function NeedBoard({ t, initial, send, onClosed }: { t: Strings; /** Alre
   if (chosen) {
     return (
       <Enter style={[shared.card, { marginTop: 16, gap: 12 }]}>
-        <Notice tone="ok" icon="check">{`${t.needSent} ${label(chosen)}`}</Notice>
+        <Notice tone="ok" icon="check">{`${t.needSent} ${needText({ need: chosen, needDetail: chosen === initial?.need ? initial.detail : undefined }, t)}`}</Notice>
         <Button label={t.needChange} onPress={() => setChosen(null)} />
       </Enter>
     );

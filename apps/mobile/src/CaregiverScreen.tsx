@@ -3,13 +3,19 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-na
 import type { Alert } from "@peep/types";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
-import { ackAlert, caregiverAlerts, getSignal, me, pairCode, type PatientSignal, type PatientWithHealth, type Session } from "./api";
+import { ApiError, ackAlert, arriveAlert, caregiverAlerts, getSignal, me, pairCode, type PatientSignal, type PatientWithHealth, type Session } from "./api";
 import { SignalTrace } from "./SignalTrace";
 import { AddPatient } from "./AddPatient";
 import { SmartBot } from "./SmartBot";
+import { Card115View } from "./Card115";
+import { PushPanel } from "./PushPanel";
+import { pushState, syncPush } from "./push";
+import { ShiftCheck } from "./ShiftCheck";
+import { byPriority, isDanger, isWithPatient, needsPerson } from "./urgency";
 import { useSpeaker } from "./VoiceCall";
+import { needText } from "./voiceAnswers";
 import { EarsPanel, EarsPill, useEars } from "./Ears";
-import { canHearCries, canListen, chime, say } from "./voice";
+import { canHearCries, canListen, chime, chimeDanger, say } from "./voice";
 import { Button, Chip, Enter, Icon, Notice, PatternGlyph, type IconName } from "./ui";
 
 const isOpen = (a: Alert) => a.status !== "resolved" && a.status !== "cancelled";
@@ -28,7 +34,9 @@ function placeOf(p?: PatientWithHealth): string {
   return p.location.room ? `Phòng ${p.location.room}${p.location.ward ? ` · ${p.location.ward}` : ""}` : p.location.address ?? "";
 }
 
-export function CaregiverScreen({ session, t }: { session: Session; t: Strings }) {
+const inOrder = <T,>(asIs: boolean, list: T[]) => (asIs ? list : [...list].reverse());
+
+export function CaregiverScreen({ session, t, onExpired, onPush }: { session: Session; t: Strings; onExpired?: () => void; onPush?: () => void }) {
   const { token } = session;
   const [name, setName] = useState("");
   const [patients, setPatients] = useState<PatientWithHealth[]>([]);
@@ -39,6 +47,9 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
   const [adding, setAdding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  // When the server last answered: a phone that is cut off must say so, not look calm.
+  const [heardAt, setHeardAt] = useState(() => Date.now());
   const [newBar, setNewBar] = useState(false);
   const speaker = useSpeaker("alertSound");
   // "PEEP ơi" from any tab opens SmartBot with the microphone already on.
@@ -53,6 +64,7 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
 
   useEffect(() => {
     let live = true;
+    let fresh = false; // registered for push since the server was last out of reach
     async function tick() {
       try {
         const m = await me(token);
@@ -61,9 +73,16 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
           setName(m.account.displayName);
         }
         const al = await caregiverAlerts(token);
-        if (live) setAlerts(al);
-      } catch {
-        /* keep last */
+        if (!live) return;
+        setAlerts(al);
+        setHeardAt(Date.now());
+        if (!fresh && pushState() === "on") {
+          fresh = true;
+          syncPush(token).catch(() => (fresh = false));
+        }
+      } catch (e) {
+        fresh = false; // it may have restarted and forgotten this phone
+        if (live && e instanceof ApiError && e.status === 401) onExpired?.();
       }
     }
     void tick();
@@ -74,9 +93,21 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
       clearInterval(poll);
       clearInterval(clock);
     };
-  }, [token]);
+  }, [token, onExpired]);
 
-  const open = alerts.filter(isOpen).sort((a, b) => a.createdAt - b.createdAt);
+  const cut = now - heardAt > 12_000;
+  useEffect(() => {
+    if (!cut || !speaker.on) return;
+    const warn = () => {
+      chime();
+      setTimeout(() => say(t.cut_say, t.speechLang), 1000);
+    };
+    warn();
+    const id = setInterval(warn, 60_000);
+    return () => clearInterval(id);
+  }, [cut, speaker.on]);
+
+  const open = alerts.filter(isOpen).sort(byPriority);
   const history = alerts.filter((a) => !isOpen(a)).sort((a, b) => b.createdAt - a.createdAt);
   const patientOf = (id: string) => patients.find((p) => p.id === id);
 
@@ -85,39 +116,47 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
     prevOpen.current = open.length;
   }, [open.length, tab]);
 
-  // Ring and read out each new call, then ring again every minute while nobody has taken it.
-  const unanswered = open.filter((a) => a.status === "created" || a.status === "delivered");
+  // Ring and read out each new call, then ring again every minute while nobody has taken it, or
+  // every 20 seconds for a dangerous need. A call that needs a person again counts as new; so does
+  // one that turns dangerous while somebody is still on the way.
+  const unanswered = open.filter((a) => needsPerson(a) || (isDanger(a) && a.arrivedAt == null));
   const announced = useRef(new Map<string, string>());
-  const newest = unanswered.map((a) => `${a.id}:${a.need ?? ""}:${a.repeatCount}`).join();
+  const mark = (a: Alert) => `${a.need ?? ""}:${a.repeatCount}${isDanger(a) ? "!" : ""}${a.realertAt ?? ""}:${a.needDetail ?? ""}`;
+  const newest = unanswered.map((a) => `${a.id}:${mark(a)}`).join();
   useEffect(() => {
-    const fresh = unanswered.filter((a) => announced.current.get(a.id) !== `${a.need ?? ""}:${a.repeatCount}`);
+    const fresh = unanswered.filter((a) => announced.current.get(a.id) !== mark(a));
     if (fresh.length === 0 || patients.length === 0) return;
-    for (const a of fresh) announced.current.set(a.id, `${a.need ?? ""}:${a.repeatCount}`);
+    // "Đau" became "đau, ở bụng": say it, but do not ring again.
+    const ring = fresh.some((a) => announced.current.get(a.id)?.split(":").slice(0, 2).join(":") !== mark(a).split(":").slice(0, 2).join(":"));
+    for (const a of fresh) announced.current.set(a.id, mark(a));
     if (!speaker.on) return;
-    chime();
+    if (ring) (fresh.some(isDanger) ? chimeDanger : chime)();
     const text = fresh
       .map((a) => {
         const p = patientOf(a.patientId);
-        return t.sayAlert.replace("{name}", p?.displayName ?? "").replace("{place}", placeOf(p).replace("·", ",")).replace("{need}", a.need ? `${t.needLabel} ${t[`need_${a.need}` as keyof Strings]}.` : "");
+        if (a.realertAt != null) return (a.realertReason === "recalled" ? t.sayRecalled : t.sayLate).replace("{name}", p?.displayName ?? "").replace("{place}", placeOf(p).replace("·", ","));
+        return t.sayAlert.replace("{name}", p?.displayName ?? "").replace("{place}", placeOf(p).replace("·", ",")).replace("{need}", a.need ? `${t.needLabel} ${needText(a, t)}.` : "");
       })
       .join(" ");
     // Not cleared on re-render: a poll arriving within this second must not swallow the name.
     setTimeout(() => say(text, t.speechLang), 1000);
   }, [newest, patients.length]);
-  const waitingNow = unanswered.length > 0;
+  const waiting = open.filter(needsPerson);
+  const waitingNow = waiting.length === 0 ? null : waiting.some(isDanger) ? "danger" : "calm";
   useEffect(() => {
     if (!waitingNow || !speaker.on) return;
-    const id = setInterval(chime, 60_000);
+    const id = waitingNow === "danger" ? setInterval(chimeDanger, 20_000) : setInterval(chime, 60_000);
     return () => clearInterval(id);
   }, [waitingNow, speaker.on]);
 
-  async function ack(a: Alert) {
+  async function reply(a: Alert, send: typeof ackAlert) {
     setPending(a.id);
+    setFailed(null);
     try {
-      await ackAlert(token, a.id);
-      setAlerts((prev) => prev.map((x) => (x.id === a.id ? { ...x, status: "acknowledged" } : x)));
+      const next = await send(token, a.id);
+      setAlerts((prev) => prev.map((x) => (x.id === a.id ? next : x)));
     } catch {
-      /* ignore */
+      setFailed(a.id);
     } finally {
       setPending(null);
     }
@@ -139,27 +178,37 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
         </Pressable>
       )}
 
+      {cut && <Notice tone="danger" icon="offline" style={{ marginHorizontal: 16, marginBottom: 8 }}>{t.cut_note}</Notice>}
       <View style={{ flex: 1 }}>
         {tab === "alerts" && (
           <ScrollView contentContainerStyle={[shared.page, { paddingTop: 10 }]}>
             <Text style={[shared.h1, { marginBottom: 12 }]} accessibilityRole="header">{t.greet.replace("{name}", name)}</Text>
-            <Button icon="sound" label={t.alertSound} hint={speaker.on ? t.alertSoundOn : t.speakOff} onPress={speaker.toggle} style={{ minHeight: 64, marginBottom: 12 }} />
-            {canListen && canHearCries && <View style={{ marginBottom: 12 }}><EarsPanel t={t} ears={ears} cry={false} /></View>}
-            <View style={styles.viewRow}>
-              <Seg on={view === "open"} label={`${t.openView} (${open.length})`} onPress={() => setView("open")} />
-              <Seg on={view === "history"} label={t.historyView} onPress={() => setView("history")} />
-            </View>
-            {view === "open" ? (
-              open.length === 0 ? (
-                <Empty icon="bell" title={t.noOpenAlerts} hint={t.noOpenAlertsHint} />
-              ) : (
-                open.map((a) => <OpenCard key={a.id} a={a} p={patientOf(a.patientId)} now={now} t={t} pending={pending === a.id} onAck={() => ack(a)} />)
-              )
-            ) : history.length === 0 ? (
-              <Empty icon="check" title={t.noHistory} hint="" />
-            ) : (
-              history.map((a) => <HistoryCard key={a.id} a={a} p={patientOf(a.patientId)} t={t} selfId={session.user.userId} />)
-            )}
+            {/* A call comes before the settings. Keys, so a check in progress moves down instead of starting over. */}
+            {inOrder(open.length > 0, [
+              <View key="calls">
+                <View style={styles.viewRow}>
+                  <Seg on={view === "open"} label={`${t.openView} (${open.length})`} onPress={() => setView("open")} />
+                  <Seg on={view === "history"} label={t.historyView} onPress={() => setView("history")} />
+                </View>
+                {view === "open" ? (
+                  open.length === 0 ? (
+                    <Empty icon="bell" title={t.noOpenAlerts} hint={t.noOpenAlertsHint} />
+                  ) : (
+                    open.map((a) => <OpenCard key={a.id} a={a} p={patientOf(a.patientId)} now={now} t={t} pending={pending === a.id} failed={failed === a.id} onAck={() => reply(a, ackAlert)} onArrive={() => reply(a, arriveAlert)} />)
+                  )
+                ) : history.length === 0 ? (
+                  <Empty icon="check" title={t.noHistory} hint="" />
+                ) : (
+                  history.map((a) => <HistoryCard key={a.id} a={a} p={patientOf(a.patientId)} t={t} selfId={session.user.userId} />)
+                )}
+              </View>,
+              <View key="settings" style={open.length > 0 && { marginTop: 20 }}>
+                <Button icon="sound" label={t.alertSound} hint={speaker.on ? t.alertSoundOn : t.speakOff} onPress={speaker.toggle} style={{ minHeight: 64, marginBottom: 12 }} />
+                <PushPanel token={token} t={t} onChange={() => onPush?.()} />
+                <ShiftCheck token={token} patients={patients} soundOn={speaker.on} onSoundOn={speaker.toggle} t={t} />
+                {canListen && canHearCries && <View style={{ marginBottom: 12 }}><EarsPanel t={t} ears={ears} cry={false} /></View>}
+              </View>,
+            ])}
             <Text style={shared.footer}>{t.notReplace115}</Text>
           </ScrollView>
         )}
@@ -213,31 +262,47 @@ export function CaregiverScreen({ session, t }: { session: Session; t: Strings }
   );
 }
 
-function OpenCard({ a, p, now, t, pending, onAck }: { a: Alert; p?: PatientWithHealth; now: number; t: Strings; pending: boolean; onAck: () => void }) {
+function OpenCard({ a, p, now, t, pending, failed, onAck, onArrive }: { a: Alert; p?: PatientWithHealth; now: number; t: Strings; pending: boolean; failed: boolean; onAck: () => void; onArrive: () => void }) {
+  const [card, setCard] = useState(false);
+  const again = a.realertAt != null;
+  const here = isWithPatient(a);
+  const danger = isDanger(a);
   const fresh = a.status === "created" || a.status === "delivered";
   const acked = a.status === "acknowledged";
   const willEscalate = fresh && a.escalatesAt != null && a.escalatesAt > now;
   const atHospital = fresh && a.escalatesAt == null && a.notified.includes("dispatcher");
   const contacts = p?.emergencyContacts ?? [];
   return (
-    <Enter style={[shared.card, styles.solid, { marginBottom: 14 }, fresh && styles.cardFresh]}>
+    <Enter style={[shared.card, styles.solid, { marginBottom: 14 }, (fresh || again) && styles.cardFresh]}>
       <View style={styles.cardTop}>
-        {fresh ? <Chip tone="danger" icon="alert">{t.needsHelp}</Chip> : acked ? <Chip tone="info" icon="check">{t.acknowledged}</Chip> : <Chip tone="info" icon="truck">{t.dispatched}</Chip>}
+        {again ? <Chip tone="danger" icon="alert">{a.realertReason === "recalled" ? t.recalledChip : t.lateChip}</Chip> : here ? <Chip tone="ok" icon="check">{t.arrivedChip}</Chip> : fresh ? <Chip tone="danger" icon="alert">{t.needsHelp}</Chip> : acked ? <Chip tone="info" icon="check">{t.acknowledged}</Chip> : <Chip tone="info" icon="truck">{t.dispatched}</Chip>}
         <Text style={styles.age}>{age(now - a.createdAt)}</Text>
       </View>
       <Text style={styles.pName}>{p?.displayName ?? a.patientId}</Text>
       <Text style={shared.muted}>{placeOf(p)}</Text>
-      {a.need && <Text style={styles.need}>{t.needLabel} {t[`need_${a.need}` as keyof Strings]}</Text>}
+      {a.need && <Text style={[styles.need, danger && styles.needDanger]}>{t.needLabel} {needText(a, t)}</Text>}
+      {danger && !here && <Text style={styles.repeat}>{t.dangerNow}</Text>}
       {a.repeatCount > 0 && <Text style={styles.repeat}>{t.calledTimes.replace("{n}", String(a.repeatCount + 1))}</Text>}
       {willEscalate && <Notice tone="warn" icon="truck" style={{ marginTop: 10 }}>{t.willEscalate.replace("{t}", age(a.escalatesAt! - now))}</Notice>}
       {atHospital && <Notice tone="info" icon="truck" style={{ marginTop: 10 }}>{t.atHospital}</Notice>}
-      {acked ? (
-        <Notice tone="ok" icon="check" style={{ marginTop: 12 }}>{t.ackedMessage}</Notice>
+      {again && <Notice tone="danger" icon="bell" style={{ marginTop: 12 }}>{a.realertReason === "recalled" ? t.recalledNote : t.lateNote}</Notice>}
+      {here && <Notice tone="ok" icon="check" style={{ marginTop: 12 }}>{t.arrivedNote.replace("{time}", hm(a.arrivedAt!))}</Notice>}
+      {acked && !again && !here && <Notice tone="ok" icon="check" style={{ marginTop: 12 }}>{t.ackedMessage}</Notice>}
+      {!here && (fresh ? (
+        <>
+          <Button variant="primary" label={pending ? t.sending : t.onMyWay} busy={pending} onPress={onAck} style={{ minHeight: 60, marginTop: 12 }} />
+          <Button label={t.arrived} disabled={pending} onPress={onArrive} style={{ minHeight: 52, marginTop: 10 }} />
+        </>
       ) : (
-        <Button variant="primary" label={pending ? t.sending : t.onMyWay} busy={pending} onPress={onAck} style={{ minHeight: 60, marginTop: 12 }} />
-      )}
+        <>
+          <Button variant="primary" icon="check" label={pending ? t.sending : t.arrived} hint={a.arriveBy != null && a.arriveBy > now ? t.arriveBy.replace("{t}", age(a.arriveBy - now)) : undefined} busy={pending} onPress={onArrive} style={{ minHeight: 64, marginTop: 12 }} />
+          {again && <Button label={t.stillComing} disabled={pending} onPress={onAck} style={{ minHeight: 52, marginTop: 10 }} />}
+        </>
+      ))}
+      {failed && <Notice tone="danger" icon="offline" style={{ marginTop: 10 }}>{t.ackFailed}</Notice>}
       <View style={styles.calls}>
-        <Button icon="phone" label={t.call115} hint={t.dials115} onPress={() => dial("115")} style={styles.callBtn} />
+        <Button icon="phone" label={t.call115} hint={t.dials115} onPress={() => (setCard(true), dial("115"))} style={styles.callBtn} />
+        {!card && <Button icon="chat" label={t.c115_title} onPress={() => setCard(true)} style={styles.callBtn} />}
         {contacts.map((c, i) =>
           callable(c.phone) ? (
             <Button key={i} icon="phone" label={c.name} hint={c.phone} onPress={() => dial(c.phone)} style={styles.callBtn} />
@@ -249,6 +314,7 @@ function OpenCard({ a, p, now, t, pending, onAck }: { a: Alert; p?: PatientWithH
           ),
         )}
       </View>
+      {card && <Card115View a={a} p={p} now={now} t={t} onClose={() => setCard(false)} />}
     </Enter>
   );
 }
@@ -403,6 +469,7 @@ const styles = StyleSheet.create({
   age: { color: colors.fg, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   pName: { color: colors.fg, fontSize: 20, lineHeight: 28, fontWeight: "700", marginTop: 6, fontFamily: fonts.bold },
   need: { color: colors.accent, backgroundColor: colors.accentsoft, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, fontSize: 19, lineHeight: 26, fontFamily: fonts.bold, marginTop: 8, alignSelf: "flex-start" },
+  needDanger: { color: colors.onAccent, backgroundColor: colors.danger },
   repeat: { color: colors.danger, fontSize: 17, lineHeight: 24, fontFamily: fonts.bold, marginTop: 4 },
   calls: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
   callBtn: { flexGrow: 1, flexBasis: 130 },

@@ -3,7 +3,7 @@ import { io } from "socket.io-client";
 import type { Alert, PatientProfile } from "@peep/types";
 import {
   API_URL,
-  ackAlert,
+  ackAlert, arriveAlert,
   dispatchAlert,
   listAlerts,
   listPatients,
@@ -11,8 +11,9 @@ import {
   resolveAlert,
   type Session,
 } from "./api.ts";
-import { ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
+import { ROLE_VI, elapsed, hms, isOpen, isUrgent, byPriority, needsPerson, realertText } from "./labels.ts";
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
+import { APP_URL, DemoStage } from "./Demo.tsx";
 import { AddPatient } from "./addpatient.tsx";
 import { PatientPanel, PatientView } from "./panel.tsx";
 import { ChatBox, useAsk } from "./ChatBox.tsx";
@@ -33,7 +34,14 @@ export function App() {
   // Always start on the login page: the session lives in memory for this tab
   // only, so opening the link never jumps straight to the dashboard.
   const [session, setSession] = useState<Session | null>(null);
+  const query = new URLSearchParams(location.search);
+  // Inside the presentation page the board signs in to the demo account by itself.
+  const staged = query.get("demo") === "dispatch";
+  useEffect(() => {
+    if (staged) login("disp1", "pw").then(setSession, () => {});
+  }, [staged]);
 
+  if (query.has("trinh-dien")) return <DemoStage />;
   if (!session) return <LoginGate onLogin={setSession} />;
 
   return <Dashboard session={session} onLogout={() => setSession(null)} />;
@@ -110,6 +118,7 @@ function LoginGate({ onLogin }: { onLogin: (s: Session) => void }) {
           <Button type="submit" variant="primary" disabled={busy} busy={busy} className="mt-6 w-full">
             {busy ? "Đang vào…" : "Đăng nhập"}
           </Button>
+          {APP_URL && <a href="?trinh-dien" className="focus-ring mt-3 flex min-h-12 items-center justify-center rounded-lg font-semibold text-accent underline">Xem trình diễn 2 phút</a>}
           <p className="mt-5 text-sm text-mutedfg">Tài khoản demo: disp1, nurse1 hoặc doc1. Mật khẩu: pw.</p>
           <p className="mt-1 text-sm text-mutedfg">PEEP không thay thế số cấp cứu 115.</p>
         </form>
@@ -196,13 +205,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   }, [token]);
 
   const sorted = useMemo(() => {
-    return [...alerts].sort((a, b) => {
-      if (isOpen(a) !== isOpen(b)) return isOpen(a) ? -1 : 1;
-      const ua = isUrgent(a, patients[a.patientId]);
-      const ub = isUrgent(b, patients[b.patientId]);
-      if (ua !== ub) return ua ? -1 : 1;
-      return a.createdAt - b.createdAt;
-    });
+    return [...alerts].sort(byPriority(patients));
   }, [alerts, patients]);
 
   const openAlerts = alerts.filter(isOpen);
@@ -214,7 +217,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
   const known = updatedAt != null;
   const state: DataState = load !== "ready" ? load : conn === "online" ? "live" : conn;
   const stale = state === "error" || state === "expired" || state === "offline";
-  const next = sorted.find((a) => isOpen(a) && a.acknowledgedAt == null && a.dispatchedAt == null);
+  const next = sorted.find(needsPerson);
   const lastSeen = updatedAt ? hms(updatedAt) : "";
   const deviceIssues = Object.fromEntries(events.filter((e) => e.type === "device_offline").map((e) => [e.patientId, e]));
   const patientCount = Object.keys(patients).length;
@@ -363,7 +366,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                       !known
                         ? "Không thể biết có ai đang gọi hay không."
                         : next
-                          ? `Chưa ai nhận: ${patients[next.patientId]?.displayName ?? next.patientId}, đã chờ ${elapsed(next, now)}`
+                          ? `${next.realertAt != null ? realertText(next) : "Chưa ai nhận"}: ${patients[next.patientId]?.displayName ?? next.patientId}, đã chờ ${elapsed(next, now)}`
                           : openAlerts.length > 0
                             ? "Mọi cảnh báo đang mở đều đã có người nhận."
                             : stale
@@ -394,7 +397,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                     <section className="mt-7" aria-labelledby="open-title">
                       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
                         <h2 id="open-title" className="text-xl font-semibold">Hàng đợi</h2>
-                        <p className="text-sm text-mutedfg">Khẩn cấp trước, rồi đến cảnh báo chờ lâu nhất</p>
+                        <p className="text-sm text-mutedfg">Khó thở, đau ngực trước, rồi ca khẩn, rồi ca chờ lâu nhất</p>
                       </div>
                       {renderRows(sorted.filter(isOpen))}
                     </section>
@@ -448,6 +451,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
                 }
                 onClose={closePanel}
                 onAck={() => act(() => ackAlert(token, sel.id))}
+                onArrive={() => act(() => arriveAlert(token, sel.id))}
                 onDispatch={() => act(() => dispatchAlert(token, sel.id))}
                 onResolve={(o) => act(() => resolveAlert(token, sel.id, o))}
               />

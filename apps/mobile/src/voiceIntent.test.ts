@@ -23,7 +23,7 @@ test("danger words shorten the countdown, and a refusal next to them does not st
 test("a need on its own calls and carries the need; with a call open it only sets the need", () => {
   assert.deepEqual(pat("khát nước quá"), { kind: "call", need: "thirst", seconds: COUNTDOWN });
   assert.deepEqual(pat("khát nước quá", true), { kind: "need", need: "thirst" });
-  assert.deepEqual(pat("tôi muốn đi vệ sinh", true), { kind: "need", need: "toilet" });
+  assert.deepEqual(pat("tôi muốn đi vệ sinh", true), { kind: "need", need: "toilet", detail: "go" });
   assert.deepEqual(pat("đau quá", true), { kind: "need", need: "pain" });
 });
 

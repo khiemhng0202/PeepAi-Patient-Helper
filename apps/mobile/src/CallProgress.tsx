@@ -44,6 +44,8 @@ export function CallProgress({ t, load, onClosed }: { t: Strings; load: () => Pr
     { label: t.stepSent, at: alert?.createdAt },
     { label: t.stepDelivered, at: alert?.deliveredAt },
     { label: t.stepAck, at: alert?.acknowledgedAt },
+    ...(alert?.realertAt ? [{ label: t.stepAgain, at: alert.realertAt }] : []),
+    ...(alert?.acknowledgedAt && !alert.realertAt ? [{ label: t.stepArrived, at: alert.arrivedAt }] : []),
     ...(alert?.dispatchedAt ? [{ label: t.stepDispatch, at: alert.dispatchedAt }] : []),
     alert?.status === "cancelled" ? { label: t.stepCancelled, at: alert.resolvedAt } : { label: t.stepDone, at: alert?.resolvedAt },
   ];

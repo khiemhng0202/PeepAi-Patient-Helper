@@ -1,20 +1,24 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, SafeAreaView, ScrollView, StatusBar as NativeStatusBar, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFonts } from "expo-font";
 import { colors, fonts, shared } from "./src/theme";
 import { strings, type Lang, type Strings } from "./src/i18n";
-import { ApiError, me, type Session } from "./src/api";
+import { ApiError, login, me, type Session } from "./src/api";
+import { disablePush, startWorker } from "./src/push";
 import { clearSession, loadSession, saveSession } from "./src/storage";
 import { PatientScreen } from "./src/PatientScreen";
 import { CaregiverScreen } from "./src/CaregiverScreen";
 import { CaregiverAuth } from "./src/CaregiverAuth";
 import { PatientPair } from "./src/PatientPair";
-import { Button, Icon, Logo, type IconName } from "./src/ui";
+import { Button, Icon, Logo, Notice, type IconName } from "./src/ui";
 
 type Role = "patient" | "caregiver";
 const demo = process.env.EXPO_PUBLIC_DEMO === "1";
+// The presentation page shows this app in two frames, one per role: ?demo=patient, ?demo=caregiver.
+// Demo builds only, demo accounts only, and nothing is remembered.
+const stage = demo && Platform.OS === "web" && typeof location !== "undefined" ? (["patient", "caregiver"] as const).find((r) => new URLSearchParams(location.search).get("demo") === r) ?? null : null;
 
 export function App() {
   const [lang, setLang] = useState<Lang>("vi");
@@ -22,6 +26,7 @@ export function App() {
   const [role, setRole] = useState<Role | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loggedOut, setLoggedOut] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const t = strings[lang];
   const [fontsLoaded, fontError] = useFonts({
@@ -34,6 +39,17 @@ export function App() {
   // Reopen on the right screen after a restart. A patient's stored token is
   // checked; if the server no longer accepts it, never fail silently.
   useEffect(() => {
+    if (stage) {
+      login(stage === "patient" ? "pat1" : "care1", "pw")
+        .then((s) => {
+          setSession(s);
+          setRole(stage);
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false));
+      return;
+    }
+    void startWorker();
     loadSession().then(async (stored) => {
       if (stored) {
         setRole(stored.role);
@@ -56,17 +72,26 @@ export function App() {
   async function authed(r: Role, s: Session) {
     setSession(s);
     setRole(r);
+    setExpired(false);
     setLoggedOut(false);
     await saveSession({ session: s, role: r });
   }
 
   async function logout() {
+    if (session && role === "caregiver") await disablePush(session.token);
     await clearSession();
     setSession(null);
     setRole(null);
     setLoggedOut(false);
     setConfirmLogout(false);
   }
+
+  // A caregiver whose sign-in ended gets no more calls: show the sign-in page, never a calm list.
+  const onExpired = useCallback(() => {
+    void clearSession();
+    setSession(null);
+    setExpired(true);
+  }, []);
 
   const atHome = !!session && !!role && !loggedOut;
   const canGoBack = !session && role !== null && !loggedOut;
@@ -123,9 +148,12 @@ export function App() {
           ) : session && role === "patient" ? (
             <PatientScreen session={session} t={t} onExpired={() => setLoggedOut(true)} />
           ) : session && role === "caregiver" ? (
-            <CaregiverScreen session={session} t={t} />
+            <CaregiverScreen session={session} t={t} onExpired={onExpired} onPush={() => { if (!stage) void saveSession({ session, role: "caregiver" }); }} />
           ) : role === "caregiver" ? (
-            <CaregiverAuth t={t} demo={demo} onDone={(s) => authed("caregiver", s)} />
+            <View style={{ flex: 1 }}>
+              {expired && <Notice tone="danger" icon="alert" style={{ marginHorizontal: 16, marginTop: 8 }}>{t.cut_expired}</Notice>}
+              <CaregiverAuth t={t} demo={demo} onDone={(s) => authed("caregiver", s)} />
+            </View>
           ) : role === "patient" ? (
             <PatientPair t={t} demo={demo} onDone={(s) => authed("patient", s)} />
           ) : (

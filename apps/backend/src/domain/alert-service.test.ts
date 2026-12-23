@@ -195,3 +195,96 @@ test("the patient's need is stored on the open alert and broadcast", () => {
   assert.equal(a?.needAt, 3_000);
   assert.equal(hub.events.at(-1)?.type, "alert_updated");
 });
+
+function answered(level: DependencyLevel = "standard") {
+  const s = setup();
+  s.repo.addPatient(patient("p", level));
+  const id = s.service.onHelpDetected("p").id;
+  s.service.acknowledge(id, "c1");
+  const count = () => s.hub.events.filter((e) => e.type === "alert_realerted").length;
+  return { ...s, id, count, now: () => s.repo.getAlert(id)! };
+}
+const LATE = DEFAULT_CONFIG.arrivalTimeoutMs;
+
+test("on my way, then nobody arrives: caregiver and hospital are alerted again, and again", () => {
+  const { clock, notifier, count, now } = answered();
+  clock.advance(LATE - 1);
+  assert.equal(count(), 0);
+  clock.advance(1);
+  assert.equal(count(), 1);
+  assert.equal(now().realertReason, "late");
+  assert.ok(notifier.rolesFor("p").includes("dispatcher"), "a standard patient's hospital hears about it too");
+  clock.advance(LATE);
+  assert.equal(count(), 2);
+});
+
+test("arriving stops the reminders and does not close the call", () => {
+  const { clock, service, id, count, now } = answered();
+  service.arrive(id, "c1");
+  clock.advance(LATE * 5);
+  assert.equal(count(), 0);
+  assert.equal(now().status, "acknowledged");
+  assert.equal(now().arrivedByUserId, "c1");
+});
+
+test("arriving without having answered counts as answering, and stops the escalation", () => {
+  const { repo, clock, hub, service } = setup();
+  repo.addPatient(patient("p", "standard"));
+  const id = service.onHelpDetected("p").id;
+  service.arrive(id, "c1");
+  clock.advance(DEFAULT_CONFIG.escalationTimeoutMs * 10);
+  assert.equal(repo.getAlert(id)!.acknowledgedByUserId, "c1");
+  assert.ok(!hub.events.some((e) => e.type === "alert_escalated" || e.type === "alert_realerted"));
+});
+
+test("the patient calls again after an answer: alerted at once, but not on every press", () => {
+  const { clock, service, count, now } = answered();
+  service.onHelpDetected("p");
+  service.onHelpDetected("p");
+  assert.equal(count(), 1);
+  assert.equal(now().repeatCount, 2);
+  assert.equal(now().realertReason, "recalled");
+  clock.advance(DEFAULT_CONFIG.recallGapMs);
+  service.onHelpDetected("p");
+  assert.equal(count(), 2);
+});
+
+test("the patient calls again after somebody arrived or an ambulance was logged: still alerted", () => {
+  const a = answered();
+  a.service.arrive(a.id, "c1");
+  a.service.onHelpDetected("p");
+  assert.equal(a.count(), 1);
+  const b = answered();
+  b.service.dispatch(b.id, "d1");
+  b.clock.advance(LATE * 2);
+  assert.equal(b.count(), 0, "no arrival reminder once the hospital has decided");
+  b.service.onHelpDetected("p");
+  assert.equal(b.count(), 1);
+});
+
+test("after a re-alert someone else can take over; the first answer time is kept", () => {
+  const { clock, service, id, count, now } = answered();
+  assert.equal(service.acknowledge(id, "other").acknowledgedByUserId, "c1", "not before the re-alert");
+  clock.advance(LATE);
+  service.acknowledge(id, "other");
+  assert.equal(now().acknowledgedByUserId, "other");
+  assert.equal(now().acknowledgedAt, 1_000);
+  assert.equal(now().renewedAt, 1_000 + LATE);
+  assert.equal(now().realertAt, undefined);
+  clock.advance(LATE);
+  assert.equal(count(), 2, "the new person is given the same time");
+});
+
+test("a dangerous need shortens the wait; closing or cancelling ends it", () => {
+  const a = answered();
+  a.service.setNeed("p", "breath");
+  a.clock.advance(DEFAULT_CONFIG.dangerArrivalMs);
+  assert.equal(a.count(), 1);
+  a.service.resolve(a.id, "test", "d1");
+  a.clock.advance(LATE * 3);
+  assert.equal(a.count(), 1);
+  const b = answered();
+  b.service.onCancelGesture("p");
+  b.clock.advance(LATE * 3);
+  assert.equal(b.count(), 0);
+});

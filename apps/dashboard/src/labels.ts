@@ -1,4 +1,5 @@
-import type { Alert, AlertOutcome, CareCategory, NeedId, PatientProfile, Role } from "@peep/types";
+import { isDangerNeed } from "@peep/types";
+import type { Alert, AlertOutcome, CareCategory, NeedDetailId, NeedId, PatientProfile, Role } from "@peep/types";
 
 // Vietnamese labels and display formatting. No alert logic lives here beyond
 // reading status fields.
@@ -36,6 +37,9 @@ export const NEED_VI: Record<NeedId, string> = {
   fear: "Sợ, muốn gặp người nhà",
   other: "Việc khác",
 };
+const DETAIL_VI: Record<NeedDetailId, string> = { head: "ở đầu", throat: "ở họng", chest: "ở ngực", belly: "ở bụng", back: "ở lưng", limb: "ở tay chân", hot: "đang nóng", cold: "đang lạnh", go: "muốn đi vệ sinh", change: "cần thay tã", left: "nghiêng trái", right: "nghiêng phải", sit: "muốn ngồi dậy" };
+/** "Đau, ở bụng": the need with its second answer, if any. */
+export const needVi = (a: { need?: NeedId; needDetail?: NeedDetailId }) => (a.need ? NEED_VI[a.need] + (a.needDetail ? `, ${DETAIL_VI[a.needDetail]}` : "") : "");
 
 export const CARE_CATEGORY_VI: Record<CareCategory, string> = {
   rehab: "Phục hồi chức năng",
@@ -59,7 +63,23 @@ export const CONDITION_VI: Record<string, string> = {
 
 export const isOpen = (a: Alert) => a.status !== "resolved" && a.status !== "cancelled";
 export const isUrgent = (a: Alert, p?: PatientProfile) =>
-  (p?.dependencyLevel === "high" || a.notified.includes("dispatcher")) && isOpen(a);
+  (p?.dependencyLevel === "high" || a.notified.includes("dispatcher") || isDangerNeed(a)) && isOpen(a);
+
+export const isDanger = (a: Alert) => isOpen(a) && isDangerNeed(a);
+/** Nobody has it, or it was answered and the patient still needs a person. */
+export const needsPerson = (a: Alert) => isOpen(a) && (a.realertAt != null || (a.acknowledgedAt == null && a.dispatchedAt == null));
+export const isWithPatient = (a: Alert) => isOpen(a) && a.arrivedAt != null && a.realertAt == null;
+export const realertText = (a: Alert) => (a.realertReason === "recalled" ? "Bệnh nhân gọi lại" : "Chưa ai tới");
+
+/** Queue order: dangerous needs, then urgent, then those nobody has, then the longest wait. Someone at the bedside goes last. */
+export function byPriority(patients: Record<string, PatientProfile>) {
+  const rank = (a: Alert) => [isOpen(a) ? 0 : 1, isWithPatient(a) ? 1 : 0, isDanger(a) ? 0 : 1, isUrgent(a, patients[a.patientId]) ? 0 : 1, needsPerson(a) ? 0 : 1, a.createdAt];
+  return (a: Alert, b: Alert) => {
+    const [x, y] = [rank(a), rank(b)];
+    const i = x.findIndex((v, k) => v !== y[k]);
+    return i < 0 ? 0 : x[i]! - y[i]!;
+  };
+}
 
 export function patientLocation(p?: PatientProfile): string {
   if (!p) return "";

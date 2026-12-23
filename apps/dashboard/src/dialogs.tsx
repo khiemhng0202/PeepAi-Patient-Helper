@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { AlertOutcome } from "@peep/types";
-import { OUTCOME_VI, hms } from "./labels.ts";
+import type { Alert, AlertOutcome, PatientProfile } from "@peep/types";
+import { CONDITION_VI, OUTCOME_VI, elapsed, hms, needVi } from "./labels.ts";
 import { Button, ErrorNote, Icon } from "./ui.tsx";
 
 // Confirmation steps in front of the existing callbacks. A dialog stays open
@@ -57,7 +57,34 @@ interface DialogProps {
 
 const FAILED = "Máy chủ chưa ghi nhận. Kiểm tra kết nối rồi thử lại.";
 
-export function DispatchDialog({ name, location, busy, failed, onClose, dispatchedAt, onConfirm }: DialogProps & { dispatchedAt?: number; onConfirm: () => void }) {
+/** What the 115 operator asks for, in the order to read it. Nothing is sent. */
+function Card115({ alert, patient, now }: { alert: Alert; patient?: PatientProfile; now: number }) {
+  const ward = patient?.locationType === "ward";
+  const contact = patient?.emergencyContacts[0];
+  const rows: [string, string][] = [
+    ["Địa chỉ", ward ? `Tên và địa chỉ bệnh viện, phòng ${patient?.location.room ?? "?"}, khoa ${patient?.location.ward ?? "?"}` : patient?.location.address ?? "Hồ sơ chưa có. Hỏi số nhà, tên đường, phường."],
+    ["Gọi cứu lúc", `${hms(alert.createdAt)}, đã ${elapsed(alert, now)}`],
+    ["Bệnh nhân báo", needVi(alert) || "Chưa báo cần gì"],
+    ["Bệnh nền", patient?.conditions.map((c) => CONDITION_VI[c] ?? c).join(", ") || "Hồ sơ chưa ghi"],
+    ["Hỏi người tại chỗ", "Còn tỉnh không? Còn thở không? Có chảy máu, co giật không?"],
+    ["Liên hệ", contact ? `${contact.name}, ${contact.phone}` : "Hồ sơ chưa có. Đọc số máy đang gọi."],
+  ];
+  return (
+    <section className="mt-3 rounded-lg border border-border px-4 py-3" aria-label="Đọc cho 115">
+      <h3 className="font-semibold">Đọc cho 115</h3>
+      <dl className="tnum mt-2 space-y-1.5">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3">
+            <dt className="w-32 shrink-0 text-mutedfg">{k}</dt>
+            <dd className="min-w-0 break-words font-medium">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function DispatchDialog({ name, location, busy, failed, onClose, dispatchedAt, onConfirm, alert, patient, now }: DialogProps & { dispatchedAt?: number; onConfirm: () => void; alert: Alert; patient?: PatientProfile; now: number }) {
   return (
     <Dialog title="Xác nhận điều xe cấp cứu?" busy={busy} onClose={onClose}>
       <Who name={name} location={location} />
@@ -65,6 +92,7 @@ export function DispatchDialog({ name, location, busy, failed, onClose, dispatch
         <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0" />
         <span><span className="font-semibold">PEEP chỉ ghi lại quyết định.</span> PEEP không tự gọi xe cấp cứu. Hãy gọi 115 hoặc tổ cấp cứu theo quy trình của bệnh viện.</span>
       </div>
+      <Card115 alert={alert} patient={patient} now={now} />
       {dispatchedAt != null && (
         <p className="mt-3 font-medium text-warn">Đã ghi nhận điều xe lúc {hms(dispatchedAt)}. Xác nhận lần nữa sẽ thay bằng giờ mới.</p>
       )}

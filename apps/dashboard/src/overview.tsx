@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Alert, CareCategory, PatientProfile } from "@peep/types";
-import { CARE_CATEGORY_VI, CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation } from "./labels.ts";
+import { CARE_CATEGORY_VI, CONDITION_VI, needVi, OUTCOME_VI, PATTERN_VI, STATUS_VI, elapsed, hms, initials, isDanger, isOpen, isUrgent, isWithPatient, patientLocation, realertText } from "./labels.ts";
 import { Avatar, Button, Chip, Icon, PatternGlyph, type IconName, type Tone } from "./ui.tsx";
 import { ChatBox, type Ask } from "./ChatBox.tsx";
 
@@ -112,6 +112,8 @@ export function StatusBand({
 
 export function StatusChip({ alert }: { alert: Alert }) {
   const label = STATUS_VI[alert.status];
+  if (isOpen(alert) && alert.realertAt != null) return <Chip tone="danger" icon="bell">{realertText(alert)}</Chip>;
+  if (isWithPatient(alert)) return <Chip tone="ok" icon="check">Đã có người tới</Chip>;
   if (alert.status === "acknowledged") return <Chip tone="info" icon="check">{label}</Chip>;
   if (alert.status === "dispatched") return <Chip tone="info" icon="truck">{label}</Chip>;
   if (alert.status === "resolved") return <Chip tone="ok" icon="check">{label}</Chip>;
@@ -156,8 +158,9 @@ export function AlertRow({
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="break-words text-lg font-semibold">{name}</span>
             {urgent && <Chip tone="danger" icon="alert" solid>KHẨN</Chip>}
+            {isDanger(alert) && <Chip tone="danger" icon="bell">Cần tới ngay</Chip>}
             {alert.repeatCount > 0 && <Chip>Gọi {alert.repeatCount + 1} lần</Chip>}
-            {alert.need && <Chip tone="brand">Cần: {NEED_VI[alert.need]}</Chip>}
+            {alert.need && <Chip tone="brand">Cần: {needVi(alert)}</Chip>}
           </span>
           <span className="mt-1 block break-words text-base text-mutedfg">
             {patientLocation(patient)} · {PATTERN_VI[patient?.helpPatternId ?? ""] ?? "HELP"}
@@ -297,8 +300,10 @@ function entriesOf(alerts: Alert[], events: BoardEvent[]): Entry[] {
       if (at != null) out.push({ key: `${a.id}-${text}`, at, icon, tone, text, patientId: a.patientId });
     };
     add(a.createdAt, "alert", "bg-dangersoft text-danger", "Gọi cứu");
-    if (a.need) add(a.needAt, "bell", "bg-accentsoft text-accent", `Báo cần: ${NEED_VI[a.need].toLowerCase()}`);
+    if (a.need) add(a.needAt, "bell", "bg-accentsoft text-accent", `Báo cần: ${needVi(a).toLowerCase()}`);
     add(a.acknowledgedAt, "check", "bg-infosoft text-info", "Đã có người nhận");
+    add(a.realertAt, "bell", "bg-dangersoft text-danger", `${realertText(a)}, đã báo động lại`);
+    add(a.arrivedAt, "check", "bg-oksoft text-ok", "Đã có người tới");
     add(a.dispatchedAt, "truck", "bg-infosoft text-info", "Đã điều xe cấp cứu");
     if (a.status === "cancelled") add(a.resolvedAt, "close", "bg-raised text-mutedfg", "Bệnh nhân hủy, báo giả");
     else if (a.outcome) add(a.resolvedAt, "check", "bg-oksoft text-ok", `Đã đóng: ${OUTCOME_VI[a.outcome]}`);
@@ -312,7 +317,7 @@ function entriesOf(alerts: Alert[], events: BoardEvent[]): Entry[] {
 
 const STEPS = [
   ["Nhận cảnh báo", "Để người khác biết đã có người xử lý."],
-  ["Kiểm tra bệnh nhân", "Đến phòng hoặc gọi liên hệ khẩn."],
+  ["Tới nơi thì bấm “Đã có người tới”", "Chưa bấm, máy báo động lại sau vài phút."],
   ["Điều xe nếu cần", "Nhân viên quyết định, PEEP không tự gọi xe."],
   ["Đóng với kết quả", "Cấp cứu thật, báo giả hoặc thử nghiệm."],
 ];

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import type { NeedId } from "@peep/types";
+import type { NeedDetailId, NeedId } from "@peep/types";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { Button, Icon, Notice } from "./ui";
 import { EarsPanel, type Ears } from "./Ears";
-import { COUNTDOWN, COUNTDOWN_UNSURE, interpret, type Heard } from "./voiceIntent";
-import { canHearCries, canListen, listenOnce, loadFlag, saveFlag, say, stopSaying, type VoiceProblem } from "./voice";
+import { needText } from "./voiceAnswers";
+import { COUNTDOWN, COUNTDOWN_DANGER, COUNTDOWN_UNSURE, detailsOf, interpret, readDetail, topicOf, type Heard } from "./voiceIntent";
+import { canHearCries, canListen, ding, listenOnce, loadFlag, saveFlag, say, stopSaying, type VoiceProblem } from "./voice";
 
 // Calling by voice on the patient's phone. Someone nearby can say it, or the patient can
 // cry out three times when words are not possible. Both lead to the same countdown, which
@@ -14,7 +15,17 @@ import { canHearCries, canListen, listenOnce, loadFlag, saveFlag, say, stopSayin
 
 export const problemText = (p: VoiceProblem, t: Strings) => (p === "denied" ? t.voiceDenied : p === "offline" ? t.voiceOffline : p === "silent" ? t.voiceSilent : t.voiceFailed);
 
-/** One tap, one sentence. */
+/** What a spoken call asked for. `calm`: no words of danger, so there is time for a second question. */
+export interface Plea {
+  need?: NeedId;
+  detail?: NeedDetailId;
+  calm: boolean;
+}
+export type Asking = { seconds: number; need?: NeedId; detail?: NeedDetailId; heard: string };
+export const pleaOf = (a: Asking): Plea => ({ need: a.need, detail: a.detail, calm: a.seconds !== COUNTDOWN_DANGER });
+export const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** The microphone for one sentence at a time. */
 export function useMic(t: Strings, onHeard: (alternatives: string[]) => void) {
   const [on, setOn] = useState(false);
   const [partial, setPartial] = useState("");
@@ -27,19 +38,25 @@ export function useMic(t: Strings, onHeard: (alternatives: string[]) => void) {
 
   /** Resolves with the problem, or null when a sentence was heard or it was stopped. */
   async function toggle(): Promise<VoiceProblem | null> {
-    if (on) {
-      session.current?.stop();
+    if (session.current) {
+      session.current.stop();
       return null;
     }
+    const r = await listen();
+    if (typeof r === "string") return r;
+    if (r.length > 0) heardRef.current(r);
+    return null;
+  }
+
+  /** Listen to one sentence: the guesses, best first; empty when it was stopped; or the problem. */
+  async function listen(): Promise<string[] | VoiceProblem> {
     setOn(true);
     setPartial("");
     setProblem(null);
     const s = listenOnce(t.speechLang, setPartial);
     session.current = s;
     try {
-      const heard = await s.done;
-      if (heard.length > 0) heardRef.current(heard);
-      return null;
+      return await s.done;
     } catch (e) {
       setProblem(problemText(e as VoiceProblem, t));
       return e as VoiceProblem;
@@ -48,23 +65,25 @@ export function useMic(t: Strings, onHeard: (alternatives: string[]) => void) {
       session.current = null;
     }
   }
-  return { on, partial, problem, toggle };
+  return { on, partial, problem, toggle, listen, stop: () => session.current?.stop() };
 }
 
 /** Something the always-on ears heard, waiting to be acted on. */
 export type Signal = { kind: "cry" } | { kind: "wake"; more: boolean };
 
-export function VoiceCall({ t, open, ears, signal, onTaken, onCall, onNeed, onQuestion }: { t: Strings; open: boolean; ears: Ears; signal: Signal | null; onTaken: () => void; onCall: (need?: NeedId) => void; onNeed: (need: NeedId) => void; onQuestion: (text: string) => void }) {
-  const [asking, setAsking] = useState<{ seconds: number; need?: NeedId; heard: string } | null>(null);
+export function VoiceCall({ t, open, ears, signal, onTaken, onCall, onNeed, onQuestion }: { t: Strings; open: boolean; ears: Ears; signal: Signal | null; onTaken: () => void; onCall: (p: Plea) => void; onNeed: (p: Plea) => void; onQuestion: (text: string, unsure: boolean) => void }) {
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Said to "PEEP ơi" rather than after a tap on the button for calling.
+  const woken = useRef(false);
   const [hint, setHint] = useState<string | null>(null);
-  const mic = useMic(t, (alternatives) => act(interpret(alternatives, { role: "patient", open, purpose: "call" }), alternatives[0]!));
+  const mic = useMic(t, (alternatives) => act(interpret(alternatives, { role: "patient", open, purpose: woken.current ? "wake" : "call" }), alternatives[0]!));
 
   function act(h: Heard, heard: string) {
     setHint(null);
-    if (h.kind === "call") setAsking({ seconds: h.seconds, need: h.need, heard });
-    else if (h.kind === "need") onNeed(h.need);
+    if (h.kind === "call") setAsking({ seconds: h.seconds, need: h.need, detail: h.detail, heard });
+    else if (h.kind === "need") onNeed({ need: h.need, detail: h.detail, calm: true });
     else if (h.kind === "stop") setHint(open ? t.voiceStopOpen : t.voiceStop);
-    else if (h.kind === "question") onQuestion(h.text);
+    else if (h.kind === "question") onQuestion(h.text, !!h.unsure);
   }
 
   useEffect(() => {
@@ -77,7 +96,9 @@ export function VoiceCall({ t, open, ears, signal, onTaken, onCall, onNeed, onQu
     }
     if (mic.on) return;
     const { more } = signal;
+    woken.current = true;
     void mic.toggle().then((problem) => {
+      woken.current = false;
       // Someone called PEEP on purpose and we could not hear the rest: do not let it drop.
       // Plain silence after the name alone is most likely a mishearing, so that one is let go.
       if (problem && !openRef.current && (problem !== "silent" || more)) setAsking({ seconds: COUNTDOWN_UNSURE, heard: t.wakeHeardOnly });
@@ -102,9 +123,9 @@ export function VoiceCall({ t, open, ears, signal, onTaken, onCall, onNeed, onQu
           t={t}
           {...asking}
           onCall={() => {
-            const need = asking.need;
+            const p = pleaOf(asking);
             setAsking(null);
-            onCall(need);
+            onCall(p);
           }}
           onStop={() => {
             setAsking(null);
@@ -116,8 +137,78 @@ export function VoiceCall({ t, open, ears, signal, onTaken, onCall, onNeed, onQu
   );
 }
 
+/**
+ * The second question after a spoken call: "Đau ở đâu?". The call is already out, so nothing
+ * waits for the answer; buttons stay for a helper or for when the words are not understood.
+ */
+export function FollowUp({ t, need, after, send, onClose }: { t: Strings; /** Missing: ask what is needed first. */ need?: NeedId; /** Wait for this sentence to end. */ after: Promise<unknown>; send: (need: NeedId, detail?: NeedDetailId) => Promise<unknown>; onClose: (next?: NeedId) => void }) {
+  const mic = useMic(t, () => {});
+  const [failed, setFailed] = useState(false);
+  const live = useRef(true);
+  const options = need ? detailsOf(need) : [];
+  const question = need ? (t[`ask_${need}` as keyof Strings] as string) : t.askNeed;
+
+  async function pick(n: NeedId, detail?: NeedDetailId) {
+    live.current = false;
+    mic.stop();
+    try {
+      await send(n, detail);
+      onClose(need || detail ? undefined : n);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  useEffect(() => {
+    live.current = true;
+    void (async () => {
+      await after;
+      for (let i = 0; i < 2 && live.current; i++) {
+        await say(i === 0 ? question : t.askAgain, t.speechLang);
+        if (!live.current) return;
+        ding();
+        await pause(400);
+        if (!live.current) return;
+        const r = await mic.listen();
+        if (!live.current) return;
+        if (typeof r === "string") {
+          if (r === "silent") continue;
+          return;
+        }
+        if (r.length === 0 || topicOf(r[0]!, "patient") === "bye") return;
+        if (need) {
+          const d = r.map((x) => readDetail(need, x)).find(Boolean);
+          if (d) return void pick(need, d);
+        } else {
+          const h = interpret(r, { role: "patient", open: true });
+          if (h.kind === "need") return void pick(h.need, h.detail);
+        }
+      }
+    })();
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  return (
+    <View style={[shared.card, { marginTop: 16, gap: 12 }]}>
+      <Text style={shared.h2} accessibilityRole="header">{question}</Text>
+      <Text style={shared.muted} accessibilityLiveRegion="polite">{mic.on ? mic.partial || t.voiceListening : mic.problem ?? t.askTapOr}</Text>
+      {options.length > 0 && (
+        <View style={styles.options}>
+          {options.map((d) => (
+            <Button key={d} label={t[`detail_${d}` as keyof Strings] as string} onPress={() => void pick(need!, d)} style={styles.option} />
+          ))}
+        </View>
+      )}
+      {failed && <Notice tone="danger" icon="alert">{t.needFailed}</Notice>}
+      <Button label={t.askSkip} onPress={() => { live.current = false; mic.stop(); onClose(); }} style={{ minHeight: 56 }} />
+    </View>
+  );
+}
+
 /** Calls when it reaches zero. Only a tap stops it. */
-export function Countdown({ t, seconds, need, heard, onCall, onStop }: { t: Strings; seconds: number; need?: NeedId; heard: string; onCall: () => void; onStop: () => void }) {
+export function Countdown({ t, seconds, need, detail, heard, onCall, onStop }: Asking & { t: Strings; onCall: () => void; onStop: () => void }) {
   const [left, setLeft] = useState(seconds);
   const done = useRef(false);
   const callRef = useRef(onCall);
@@ -147,7 +238,7 @@ export function Countdown({ t, seconds, need, heard, onCall, onStop }: { t: Stri
         <View style={styles.sheet} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <Text style={styles.sheetTitle}>{t.countTitle.replace("{n}", String(left))}</Text>
           <Text style={[shared.muted, { textAlign: "center" }]}>{t.countHeard.replace("{text}", heard)}</Text>
-          {need && <Text style={styles.sheetNeed}>{t.needLabel} {t[`need_${need}` as keyof Strings]}</Text>}
+          {need && <Text style={styles.sheetNeed}>{t.needLabel} {needText({ need, needDetail: detail }, t)}</Text>}
           <Pressable onPress={() => finish(onCall)} accessibilityRole="button" style={({ pressed }) => [styles.now, pressed && { backgroundColor: colors.dangerh }]}>
             <Icon name="bell" size={28} color={colors.onAccent} />
             <Text style={styles.nowText}>{t.countNow}</Text>
@@ -168,6 +259,8 @@ export function useSpeaker(key: string) {
 const styles = StyleSheet.create({
   big: { minHeight: 72, borderWidth: 2 },
   live: { borderColor: colors.danger, backgroundColor: colors.dangersoft },
+  options: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  option: { flexGrow: 1, flexBasis: 130, minHeight: 64 },
   veil: { flex: 1, backgroundColor: "rgba(7,30,38,0.72)", alignItems: "center", justifyContent: "center", padding: 20 },
   sheet: { width: "100%", maxWidth: 440, borderRadius: 18, backgroundColor: colors.card, padding: 20, gap: 14, alignItems: "center" },
   sheetTitle: { color: colors.danger, fontSize: 30, lineHeight: 38, fontWeight: "800", textAlign: "center", fontFamily: fonts.bold },

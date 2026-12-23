@@ -4,6 +4,7 @@ import type { AlertEvent, Hub } from "./domain/ports.ts";
 import { InMemoryRepository, realClock, realScheduler } from "./adapters/memory.ts";
 import { SocketHub } from "./adapters/socket-hub.ts";
 import { LoggingNotifier } from "./adapters/notify.ts";
+import { PushNotifier, vapidKeys } from "./adapters/push.ts";
 import { modelFromEnv } from "./chat/chat.ts";
 import { buildApp } from "./server.ts";
 import { socketStaffAllowed } from "./auth.ts";
@@ -26,14 +27,18 @@ async function main(): Promise<void> {
   const demo = process.env.PEEP_DEMO === "1";
   const repo = new InMemoryRepository();
   seed(repo);
-  const notifier = new LoggingNotifier();
+  // PEEP_VAPID_KEY keeps the same push identity across restarts; without it each run makes its own.
+  const notifier = new PushNotifier({ repo, next: new LoggingNotifier(), keys: vapidKeys(process.env.PEEP_VAPID_KEY), contact: process.env.PEEP_PUSH_CONTACT });
   const hub = new LateHub();
   // Short timings in demo mode so escalation and the retract window are visible.
-  const config = demo ? { ...DEFAULT_CONFIG, retractWindowMs: 6_000, escalationTimeoutMs: 8_000 } : DEFAULT_CONFIG;
+  const config = demo ? { ...DEFAULT_CONFIG, retractWindowMs: 6_000, escalationTimeoutMs: 8_000 } : { ...DEFAULT_CONFIG };
+  // How long after "on my way" before everyone is alerted again (default 180 s, 120 s for a dangerous need).
+  const arrival = Number(process.env.PEEP_ARRIVAL_SECONDS);
+  if (arrival >= 5) Object.assign(config, { arrivalTimeoutMs: arrival * 1000, dangerArrivalMs: Math.min(config.dangerArrivalMs, Math.round((arrival * 2000) / 3)) });
   const service = new AlertService({ repo, notifier, hub, clock: realClock, scheduler: realScheduler, config });
 
   const chatModel = modelFromEnv(process.env);
-  const app = await buildApp({ service, repo, secret, chatModel });
+  const app = await buildApp({ service, repo, secret, chatModel, push: notifier });
   await app.ready();
 
   const io = new SocketIOServer(app.server, { cors: { origin: true } });

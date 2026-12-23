@@ -135,6 +135,19 @@ export const ALERT_OUTCOMES: readonly AlertOutcome[] = ["real_emergency", "false
 export type NeedId = "pain" | "breath" | "thirst" | "position" | "toilet" | "temperature" | "fear" | "other";
 export const NEED_IDS: readonly NeedId[] = ["pain", "breath", "thirst", "position", "toilet", "temperature", "fear", "other"];
 
+/** A second answer that makes the need clearer: where it hurts, too hot or too cold. A fixed list, never free text. */
+export type NeedDetailId = "head" | "throat" | "chest" | "belly" | "back" | "limb" | "hot" | "cold" | "go" | "change" | "left" | "right" | "sit";
+export const NEED_DETAILS: Partial<Record<NeedId, readonly NeedDetailId[]>> = {
+  pain: ["head", "throat", "chest", "belly", "back", "limb"],
+  temperature: ["hot", "cold"],
+  toilet: ["go", "change"],
+  position: ["left", "right", "sit"],
+};
+
+/** The patient's own words that put a call first: trouble breathing, or pain in the chest. A fixed rule, not a diagnosis. */
+export const isDangerNeed = (a: { need?: NeedId; needDetail?: NeedDetailId }): boolean =>
+  a.need === "breath" || (a.need === "pain" && a.needDetail === "chest");
+
 export interface Alert {
   id: string;
   patientId: string;
@@ -146,12 +159,23 @@ export interface Alert {
   deliveredAt?: number;
   acknowledgedAt?: number;
   acknowledgedByUserId?: string;
+  /** Someone answered but has not said "I am here" by this time: everyone is alerted again. */
+  arriveBy?: number;
+  /** Set while the call needs a person again; cleared when somebody answers it again or arrives. */
+  realertAt?: number;
+  realertReason?: "late" | "recalled";
+  realertCount?: number;
+  /** Last time somebody answered again after a re-alert. acknowledgedAt keeps the first answer. */
+  renewedAt?: number;
+  arrivedAt?: number;
+  arrivedByUserId?: string;
   dispatchedAt?: number;
   resolvedAt?: number;
   outcome?: AlertOutcome;
   /** Latest need the patient picked for this call, if any. */
   need?: NeedId;
   needAt?: number;
+  needDetail?: NeedDetailId;
   notified: Role[]; // who was alerted (caregiver first, hospital on escalation or immediately)
 }
 

@@ -1,24 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import type { Alert, NeedId } from "@peep/types";
+import type { Alert } from "@peep/types";
 import { colors, fonts, shared } from "./theme";
 import type { Strings } from "./i18n";
 import { ackAlert, askPeep, callHelp, caregiverAlerts, me, myAlert, type MyAlert, type PatientWithHealth } from "./api";
 import { Button, Icon, Notice } from "./ui";
-import { Countdown, useMic } from "./VoiceCall";
-import { canListen, say } from "./voice";
-import { interpret } from "./voiceIntent";
+import { Countdown, pause, pleaOf, useMic, type Asking, type Plea } from "./VoiceCall";
+import { canListen, ding, isSpeaking, say, stopSaying } from "./voice";
+import { COUNTDOWN_UNSURE, interpret, topicOf, yesNo } from "./voiceIntent";
+import { clockText, statusText, summaryText } from "./voiceAnswers";
 
 // Matches the dashboard's SmartBot box: same logo, same bubbles. The large
 // buttons are answered on the phone from app data. Typed questions go to the
 // backend's /chat: only the text is sent, and health questions are refused
 // there before any model sees them.
 const logo = require("../assets/smartbot-logo.png");
-const hm = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 
-type QKey = "who_coming" | "how_call" | "sensor_ok" | "cancel_how" | "who_needs" | "when_hospital" | "pattern_of" | "sensor_lost";
+type QKey = "who_coming" | "how_call" | "sensor_ok" | "cancel_how" | "who_needs" | "today" | "when_hospital" | "pattern_of" | "sensor_lost";
 const PATIENT_Q: QKey[] = ["who_coming", "how_call", "sensor_ok", "cancel_how"];
-const CAREGIVER_Q: QKey[] = ["who_needs", "when_hospital", "pattern_of", "sensor_lost"];
+const CAREGIVER_Q: QKey[] = ["who_needs", "today", "when_hospital", "pattern_of", "sensor_lost"];
 
 const patternText = (id: string, t: Strings) => (t[`pattern_${id}` as keyof Strings] as string) || "";
 const howText = (id: string, t: Strings) => (t[`how_${id}` as keyof Strings] as string) || "";
@@ -33,23 +33,20 @@ interface Ctx {
   fresh: boolean;
 }
 
+/** A conversation left open, e.g. by a TV answering, ends by itself. */
+const MAX_TURNS = 12;
+
 // Answers built from real app data, on the phone.
 // It never gives medical advice, and never says help is coming unless someone
 // has actually answered. No patient data leaves the phone.
 function answer(key: QKey, { t, patient, patients, alert, alerts, fresh }: Ctx): string {
   // "Nobody needs help" must never be a guess.
-  if (!fresh && (key === "who_coming" || key === "who_needs")) return t.a_not_fresh;
+  if (!fresh && (key === "who_coming" || key === "who_needs" || key === "today")) return t.a_not_fresh;
   switch (key) {
-    case "who_coming": {
-      const a = alert?.alert && alert.alert.status !== "resolved" && alert.alert.status !== "cancelled" ? alert.alert : null;
-      if (!a) return t.a_coming_none;
-      if (alert?.answeredBy) {
-        if (alert.answeredBy.role === "family_caregiver")
-          return t.a_coming_caregiver.replace("{name}", alert.answeredBy.name ?? "").replace("{time}", hm(alert.answeredBy.at));
-        return t.a_coming_hospital.replace("{time}", hm(alert.answeredBy.at));
-      }
-      return t.a_coming_waiting;
-    }
+    case "who_coming":
+      return statusText(alert ?? { alert: null, answeredBy: null }, Date.now(), t);
+    case "today":
+      return summaryText("", alerts, patients, Date.now(), t);
     case "how_call":
       return patient ? t.a_how_call.replace("{pattern}", patternText(patient.helpPatternId, t)).replace("{how}", howText(patient.helpPatternId, t)) : "";
     case "sensor_ok": {
@@ -75,7 +72,7 @@ function answer(key: QKey, { t, patient, patients, alert, alerts, fresh }: Ctx):
   }
 }
 
-export function SmartBot({ token, role, t, first, listenNow, onListening, onCall, onClose }: { token: string; role: "patient" | "caregiver"; t: Strings; /** A question already spoken on the patient screen. */ first?: string; /** Called by "PEEP ơi": open the microphone at once. */ listenNow?: boolean; onListening?: () => void; onCall?: (need?: NeedId) => void; onClose?: () => void }) {
+export function SmartBot({ token, role, t, first, listenNow, onListening, onCall, onNeed, onClose }: { token: string; role: "patient" | "caregiver"; t: Strings; /** A question already spoken on the patient screen. */ first?: { text: string; unsure: boolean }; /** Called by "PEEP ơi": open the microphone at once. */ listenNow?: boolean; onListening?: () => void; onCall?: (p: Plea) => void; /** A need said while a call is open. */ onNeed?: (p: Plea) => void; onClose?: () => void }) {
   const [patient, setPatient] = useState<PatientWithHealth | null>(null);
   const [patients, setPatients] = useState<PatientWithHealth[]>([]);
   const [alert, setAlert] = useState<MyAlert | null>(null);
@@ -85,33 +82,55 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [sent, setSent] = useState(false);
-  const [asking, setAsking] = useState<{ seconds: number; need?: NeedId; heard: string } | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // A conversation: the phone answers, then listens again, until "thôi" or silence.
+  const [talking, setTalking] = useState(false);
+  const talk = useRef(false);
+  // Something was not understood and may have been a plea: waiting for yes or no.
+  const [doubt, setDoubt] = useState(false);
   // What a spoken command needs a tap for.
   const [confirm, setConfirm] = useState<"coming" | "dial115" | null>(null);
   const scroll = useRef<ScrollView>(null);
 
   useEffect(() => {
     let live = true;
-    async function tick() {
-      try {
-        const m = await me(token);
-        if (!live) return;
-        if ("patient" in m) setPatient(m.patient);
-        if ("patients" in m) setPatients(m.patients);
-        if (role === "patient") setAlert(await myAlert(token));
-        else setAlerts(await caregiverAlerts(token));
-        if (live) setFresh(true);
-      } catch {
-        if (live) setFresh(false);
-      }
-    }
-    void tick();
+    const tick = () => live && void load();
+    tick();
     const id = setInterval(tick, 5000);
     return () => {
       live = false;
       clearInterval(id);
     };
   }, [token, role]);
+  useEffect(
+    () => () => {
+      if (talk.current) stopSaying();
+      talk.current = false;
+    },
+    [],
+  );
+
+  // The latest from the server. A spoken question is answered from this, never from an older poll.
+  const latest = useRef({ patient, patients, alert, alerts, fresh });
+  async function load() {
+    const next = { ...latest.current, fresh: true };
+    try {
+      const m = await me(token);
+      if ("patient" in m) next.patient = m.patient;
+      if ("patients" in m) next.patients = m.patients;
+      if (role === "patient") next.alert = await myAlert(token);
+      else next.alerts = await caregiverAlerts(token);
+    } catch {
+      next.fresh = false;
+    }
+    latest.current = next;
+    setPatient(next.patient);
+    setPatients(next.patients);
+    setAlert(next.alert);
+    setAlerts(next.alerts);
+    setFresh(next.fresh);
+    return next;
+  }
 
   function ask(key: QKey) {
     const q = t[`q_${key}` as keyof Strings] as string;
@@ -119,21 +138,98 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
     setThread((prev) => [...prev, { role: "user", text: q }, { role: "bot", text: a }]);
   }
 
-  const mic = useMic(t, (alternatives) => {
-    const h = interpret(alternatives, { role, open: !!alert?.alert && alert.alert.status !== "resolved" && alert.alert.status !== "cancelled" });
+  const mic = useMic(t, () => {});
+  const isOpen = (x: MyAlert | null) => !!x?.alert && x.alert.status !== "resolved" && x.alert.status !== "cancelled";
+  const add = (...m: { role: "user" | "bot"; text: string; src?: string; guard?: boolean }[]) => setThread((prev) => [...prev, ...m]);
+  const tell = (text: string) => say(text, t.speechLang);
+
+  /** Listen, answer, listen again. `opening` was already said on the patient's main screen. */
+  async function converse(opening?: { text: string; unsure: boolean }) {
+    if (talk.current) return;
+    talk.current = true;
+    setTalking(true);
+    let unsure = false;
+    try {
+      let next = opening;
+      for (let i = 0; i < MAX_TURNS && talk.current; i++) {
+        let heard: string[];
+        if (next) heard = [next.text];
+        else {
+          if (i > 0) {
+            // A new alert may be being read out: its name comes first.
+            for (let k = 0; k < 50 && isSpeaking() && talk.current; k++) await pause(200);
+            ding();
+            await pause(400);
+            if (!talk.current) return;
+          }
+          const r = await mic.listen();
+          if (!talk.current) return;
+          // Asked "do you need someone?" and nothing usable came back: do not let it drop.
+          if (typeof r === "string" || r.length === 0) {
+            if (unsure && typeof r === "string") setAsking({ seconds: COUNTDOWN_UNSURE, heard: t.wakeHeardOnly });
+            return;
+          }
+          heard = r;
+        }
+        const was = unsure;
+        const res = await respond(heard, was, !!next?.unsure, !!next);
+        next = undefined;
+        unsure = res === "unsure";
+        if (res === "end") return;
+      }
+    } finally {
+      talk.current = false;
+      setTalking(false);
+      setDoubt(false);
+    }
+  }
+
+  /** One spoken sentence. "unsure": we asked whether to call someone. */
+  async function respond(alternatives: string[], asked: boolean, unsure: boolean, decided: boolean): Promise<"more" | "unsure" | "end"> {
     const heard = alternatives[0]!;
-    if (h.kind === "need" && onCall) onCall(h.need);
-    else if (h.kind === "call" && onCall) setAsking({ seconds: h.seconds, need: h.need, heard });
-    else if (h.kind === "coming") {
-      setThread((prev) => [...prev, { role: "user", text: heard }, { role: "bot", text: waiting.length === 0 ? t.comingNone : waiting.length === 1 ? t.comingAsk.replace("{name}", nameOf(waiting[0]!)) : t.comingWhich }]);
+    const open = isOpen(latest.current.alert);
+    // The patient's main screen has already worked out that this one is a question.
+    const h = decided ? ({ kind: "question", text: heard } as const) : interpret(alternatives, { role, open });
+    if (h.kind === "need" && onNeed) return onNeed({ need: h.need, detail: h.detail, calm: true }), "end";
+    if (h.kind === "call" && onCall) return setAsking({ seconds: h.seconds, need: h.need, detail: h.detail, heard }), "end";
+    if (asked) {
+      setDoubt(false);
+      const a = yesNo(alternatives);
+      add({ role: "user", text: heard });
+      if (a === "yes" && onCall) return onCall({ calm: true }), "end";
+      if (a === "no") {
+        add({ role: "bot", text: t.talkOk });
+        await tell(t.talkOk);
+        return "more";
+      }
+      // A clear question about the call or the time also shows that this is not an emergency.
+      if (!topicOf(heard, role)) return setAsking({ seconds: COUNTDOWN_UNSURE, heard }), "end";
+    }
+    if (h.kind === "coming") {
+      const waiting = waitingOf((await load()).alerts);
+      const text = waiting.length === 0 ? t.comingNone : waiting.length === 1 ? t.comingAsk.replace("{name}", nameOf(waiting[0]!)) : t.comingWhich;
+      add({ role: "user", text: heard }, { role: "bot", text });
       setConfirm(waiting.length > 0 ? "coming" : null);
-    } else if (h.kind === "dial115") {
-      setThread((prev) => [...prev, { role: "user", text: heard }, { role: "bot", text: t.dial115Ask }]);
+      void tell(text);
+      return "end";
+    }
+    if (h.kind === "dial115") {
+      add({ role: "user", text: heard }, { role: "bot", text: t.dial115Ask });
       setConfirm("dial115");
-    } else void askText(heard, true);
-  });
-  const nameOf = (a: Alert) => patients.find((p) => p.id === a.patientId)?.displayName ?? a.patientId;
-  const waiting = alerts.filter((a) => a.status === "created" || a.status === "delivered");
+      void tell(t.dial115Ask);
+      return "end";
+    }
+    if (topicOf(heard, role) === "bye") {
+      add({ role: "user", text: heard }, { role: "bot", text: t.talkBye });
+      void tell(t.talkBye);
+      return "end";
+    }
+    return askText(heard, true, unsure);
+  }
+
+  const nameOf = (a: Alert) => latest.current.patients.find((p) => p.id === a.patientId)?.displayName ?? a.patientId;
+  const waitingOf = (l: Alert[]) => l.filter((a) => a.status === "created" || a.status === "delivered");
+  const waiting = waitingOf(alerts);
 
   async function take(a: Alert) {
     setConfirm(null);
@@ -151,46 +247,74 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
   useEffect(() => {
     if (!listenNow) return;
     onListening?.();
-    if (!mic.on) void mic.toggle();
+    void converse();
   }, [listenNow]);
 
   const asked = useRef(false);
   useEffect(() => {
     if (!first || asked.current) return;
     asked.current = true;
-    void askText(first, true);
+    void converse(first);
   }, [first]);
 
   function askTyped() {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || talk.current) return;
     setText("");
-    return askText(text.trim(), false);
+    return askText(text.trim(), false, false);
+  }
+  function stopTalk() {
+    talk.current = false;
+    mic.stop();
+    stopSaying();
+    setTalking(false);
   }
 
   /** Spoken questions are answered aloud as well. */
-  async function askText(q: string, aloud: boolean) {
-    if (!q || busy) return;
+  async function askText(q: string, aloud: boolean, unsure: boolean): Promise<"more" | "unsure" | "end"> {
     setConfirm(null);
     // Who is calling or coming is live app data: answer it here, not in the cloud.
     const live = /\bai\b.*(cần giúp|đang gọi|gọi cứu|đang đến|sẽ đến)/i.test(q.normalize("NFC"));
-    if (live) {
-      const a = answer(role === "patient" ? "who_coming" : "who_needs", { t, patient, patients, alert, alerts, fresh });
-      setThread((prev) => [...prev, { role: "user", text: q }, { role: "bot", text: a, src: t.botFromApp }]);
-      if (aloud) say(a, t.speechLang);
-      return;
+    const topic = topicOf(q, role);
+    add({ role: "user", text: q });
+    if (topic === "clock") {
+      const a = clockText(Date.now(), t);
+      add({ role: "bot", text: a });
+      if (aloud) await tell(a);
+      return "more";
     }
-    setThread((prev) => [...prev, { role: "user", text: q }]);
+    if (live || topic === "status" || topic === "summary") {
+      setBusy(true);
+      const now = await load();
+      setBusy(false);
+      const a = topic === "summary" && now.fresh ? summaryText(q, now.alerts, now.patients, Date.now(), t) : answer(role === "patient" ? "who_coming" : "who_needs", { t, ...now });
+      add({ role: "bot", text: a, src: topic === "summary" && now.fresh ? t.su_src : t.botFromApp });
+      if (aloud) await tell(a);
+      return "more";
+    }
     setBusy(true);
+    let spokenAnswer = t.askFailed;
     try {
       const r = await askPeep(token, q);
       if (r.urgent) setConfirm("dial115");
-      if (aloud) say(r.answer, t.speechLang);
+      // On the patient's phone an unclear sentence may be a plea: ask before moving on.
+      if (aloud && r.unknown && onCall && !isOpen(latest.current.alert)) return await askDoubt();
+      spokenAnswer = r.answer;
       setThread((prev) => [...prev, { role: "bot", text: r.answer, guard: r.source === "guard", src: r.source === "guard" ? t.askOutOfScope : r.source === "model" ? t.askFromModel : r.source === "talk" ? undefined : t.askFromGuide }]);
     } catch {
+      if (unsure) return await askDoubt();
       setThread((prev) => [...prev, { role: "bot", text: t.askFailed, guard: true }]);
     } finally {
       setBusy(false);
     }
+    if (aloud) await tell(spokenAnswer);
+    return "more";
+  }
+  async function askDoubt(): Promise<"unsure"> {
+    setBusy(false);
+    add({ role: "bot", text: t.talkUnsure });
+    setDoubt(true);
+    await tell(t.talkUnsure);
+    return "unsure";
   }
 
   async function help() {
@@ -229,6 +353,12 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
             {!!m.src && <Text style={styles.src}>{m.src}</Text>}
           </View>
         ))}
+        {doubt && (
+          <>
+            <Button variant="primary" icon="bell" label={t.talkCall} onPress={() => { stopTalk(); onCall?.({ calm: true }); }} style={{ minHeight: 64 }} />
+            <Text style={shared.muted}>{t.talkUnsureHint}</Text>
+          </>
+        )}
         {confirm === "coming" &&
           waiting.map((a) => <Button key={a.id} variant="primary" icon="check" label={waiting.length === 1 ? t.comingYes : nameOf(a)} onPress={() => void take(a)} style={{ minHeight: 60 }} />)}
         {confirm === "dial115" && (
@@ -247,9 +377,9 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
       </View>
       <Text style={shared.footer}>{t.notReplace115}</Text>
     </ScrollView>
-      {asking && <Countdown t={t} {...asking} onCall={() => { setAsking(null); onCall?.(asking.need); }} onStop={() => setAsking(null)} />}
+      {asking && <Countdown t={t} {...asking} onCall={() => { setAsking(null); onCall?.(pleaOf(asking)); }} onStop={() => setAsking(null)} />}
       <View style={styles.bar}>
-        {(mic.on || mic.problem) && <Text style={[shared.muted, styles.micNote]} accessibilityLiveRegion="polite">{mic.on ? mic.partial || `${t.voiceListening} ${t.micPrivacy}` : mic.problem}</Text>}
+        {(mic.on || mic.problem || talking) && <Text style={[shared.muted, styles.micNote]} accessibilityLiveRegion="polite">{mic.on ? mic.partial || `${t.voiceListening} ${talking && thread.length > 0 ? t.talkOn : t.micPrivacy}` : talking ? t.talkOn : mic.problem}</Text>}
         <View style={styles.barRow}>
           <TextInput
             value={text}
@@ -263,8 +393,8 @@ export function SmartBot({ token, role, t, first, listenNow, onListening, onCall
             style={styles.input}
           />
           {canListen && (
-            <Pressable onPress={() => void mic.toggle()} disabled={busy} accessibilityRole="button" accessibilityLabel={mic.on ? t.voiceTapStop : t.micAsk} style={[styles.mic, mic.on && styles.micOn]}>
-              <Icon name="mic" size={26} color={mic.on ? colors.onAccent : colors.fg} />
+            <Pressable onPress={() => (talking ? stopTalk() : void converse())} disabled={busy && !talking} accessibilityRole="button" accessibilityLabel={talking ? t.voiceTapStop : t.micAsk} style={[styles.mic, talking && styles.micOn]}>
+              <Icon name="mic" size={26} color={talking ? colors.onAccent : colors.fg} />
             </Pressable>
           )}
           <Button variant="primary" label={t.askSend} busy={busy} onPress={() => void askTyped()} style={{ minWidth: 84, minHeight: 56 }} />

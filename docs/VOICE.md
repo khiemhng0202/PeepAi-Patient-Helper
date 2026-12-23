@@ -9,7 +9,13 @@ Trạng thái: bản thử với dữ liệu mô phỏng. Chưa thử với micr
 | Người bệnh không nói được | Cắn theo mẫu, hoặc bật **Kêu 3 tiếng để gọi** | Nghe đủ 3 tiếng thì đếm ngược 5 giây rồi gọi |
 | Không chạm được, muốn gọi bất cứ lúc nào | Bật **Gọi "PEEP ơi"** (ghi mẫu giọng 3 lần), rồi nói "PEEP ơi", nghe tiếng ting thì nói tiếp | Người bệnh: gọi cứu hoặc hỏi SmartBot. Người chăm: SmartBot mở ra và nghe luôn, dù đang ở tab nào |
 | Người bệnh nói được ít, hoặc có người ngồi cạnh | Chạm **Nói để gọi**, nói một câu ("cứu tôi", "khát nước") | Đếm ngược 5 giây (3 giây nếu có từ nguy hiểm), rồi gọi kèm nhu cầu |
-| Nói không rõ, máy không hiểu | Như trên | Vẫn gọi, nhưng đếm ngược 10 giây để kịp dừng |
+| Nói không rõ, máy không hiểu | Chạm **Nói để gọi** | Vẫn gọi, nhưng đếm ngược 10 giây để kịp dừng |
+| Nói "PEEP ơi" rồi nói câu máy không hiểu | Không chạm | Máy hỏi "Bạn có cần gọi người tới giúp không?". "Có" thì gọi, "không" thì nói chuyện tiếp; im lặng hoặc vẫn không rõ thì đếm ngược 10 giây rồi gọi |
+| Muốn hỏi nhiều câu | "PEEP ơi", hoặc micro trong SmartBot | Máy đáp xong tự nghe tiếp. Nói "thôi" hoặc im lặng thì dừng, tối đa 12 lượt |
+| Vừa gọi bằng lời xong | Trả lời câu hỏi thêm, hoặc chạm nút | Cuộc gọi đã gửi rồi máy mới hỏi "Bạn đau ở đâu?". Câu trả lời ghi vào đúng cuộc gọi đó. Có từ nguy hiểm thì không hỏi thêm |
+| Đang chờ người tới | Không cần làm gì | Máy tự báo sau 30 giây, 1, 2, 3, 5 phút...: đã chờ bao lâu, ai đã nhận. Từ phút thứ 2 nhắc cách gọi lại và 115. Tắt được bằng "Đọc to giúp tôi" |
+| "Có ai tới chưa?" | Hỏi SmartBot | Trả lời theo dữ liệu trong app; không đoán bao lâu nữa tới |
+| Người chăm hỏi "Hôm nay bà A gọi mấy lần?" | Hỏi SmartBot hoặc chạm nút | Đếm cuộc gọi, nhu cầu, lần chờ lâu nhất trong ngày. Tính trên điện thoại, không gửi tên ra ngoài |
 | Đã gọi rồi, muốn nói thêm | Chạm **Nói bạn cần gì** | Gửi nhu cầu vào cuộc gọi đang mở, không tạo cuộc gọi thứ hai |
 | Người chăm đang bận tay | Tab SmartBot, chạm micro, nói "tôi đang đến" | SmartBot hỏi lại là ca của ai, chạm một lần để nhận |
 | Người chăm không nhìn màn hình | Bật **Báo bằng tiếng** | App kêu và đọc tên, phòng, nhu cầu; kêu lại mỗi phút khi chưa ai nhận |
@@ -20,6 +26,8 @@ Trạng thái: bản thử với dữ liệu mô phỏng. Chưa thử với micr
 
 - Gọi cứu, gửi nhu cầu, nhận ca đều do **luật cố định** trong `apps/mobile/src/voiceIntent.ts` quyết định. Mô hình AI không được gọi hay hủy cảnh báo.
 - AI (SmartBot) chỉ trả lời câu hỏi về cách dùng PEEP. Câu hỏi sức khỏe vẫn bị chặn trước khi tới mô hình.
+- Máy không bao giờ nói có người đang đến khi chưa ai nhận cuộc gọi.
+- Câu hỏi thêm chỉ có đáp án cố định (đau ở đầu, họng, ngực, bụng, lưng, tay chân...), không lưu lời nói tự do. Backend có thêm một ô `needDetail` cho việc này.
 - Nghe nhầm thì chỉ được phép dư một cuộc gọi, không được thiếu.
 
 ## "PEEP ơi" chạy thế nào
@@ -45,7 +53,9 @@ Trạng thái: bản thử với dữ liệu mô phỏng. Chưa thử với micr
 | Ti vi, máy thở, tiếng ồn | So với nền phòng 20 giây gần nhất; cần 3 tiếng tách rời | Ho từng cơn dài hoặc cãi nhau lớn có thể gây gọi nhầm |
 | Màn hình tắt, app bị đóng | Giữ màn hình sáng khi đang nghe; báo khi micro mất | Trình duyệt chạy nền không nghe được; cần app cài trên máy |
 | Tự gọi 115 | Không bao giờ; chỉ hiện nút để người chạm | |
-| Tự mở micro vì nghe nhầm "PEEP ơi" | Có tiếng ting và dòng báo; im lặng thì tự đóng; muốn gọi vẫn qua đếm ngược. Nếu máy nghe nhầm rồi có người nói câu không hiểu được, máy vẫn đếm ngược 10 giây và gọi, trừ khi bấm dừng | Câu nghe gần giống, ti vi |
+| Tự mở micro vì nghe nhầm "PEEP ơi" | Có tiếng ting và dòng báo; im lặng thì tự đóng; muốn gọi vẫn qua đếm ngược. Nếu có câu không hiểu được, máy hỏi lại trước khi đếm ngược | Câu nghe gần giống, ti vi |
+| Trò chuyện kéo dài vì ti vi trả lời | Tự dừng sau 12 lượt; luôn có dòng "Đang trò chuyện" và nút dừng | Mỗi câu trong lúc đó có thể được gửi tới dịch vụ nhận giọng |
+| Trong lúc trò chuyện hay máy đang nói | Từ kêu cứu vẫn đi thẳng tới đếm ngược | Kêu 3 tiếng tạm ngưng tới khi trò chuyện xong |
 | Không nhận ra "PEEP ơi" | Các nút, kêu 3 tiếng và cách cắn vẫn dùng được | Phòng ồn, giọng đổi khi mệt hoặc hoảng |
 | Lộ dữ liệu | PEEP không ghi, không lưu âm thanh; nhận giọng ngay trên máy khi trình duyệt có sẵn tiếng Việt; có câu nhắc đừng nói tên hay bệnh | Chrome thường gửi âm thanh tới dịch vụ của Google |
 | Nói "không ai cần giúp" khi chưa tải xong | SmartBot trả lời là chưa biết chắc | |

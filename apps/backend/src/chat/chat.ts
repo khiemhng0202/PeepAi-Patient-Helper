@@ -11,6 +11,8 @@ export type ChatSource = "guard" | "faq" | "model" | "talk";
 export interface ChatAnswer {
   /** Someone may be in danger: the app offers to dial 115. */
   urgent?: true;
+  /** Nothing matched: the patient's phone then asks whether to call someone. */
+  unknown?: true;
   answer: string;
   source: ChatSource;
   suggestions: string[];
@@ -117,5 +119,5 @@ export async function answer(question: string, model: ChatModel | null): Promise
     }
   }
   if (hit) return { answer: hit.a, source: "faq", suggestions: [] };
-  return { answer: UNKNOWN, source: "faq", suggestions: SUGGEST };
+  return { answer: UNKNOWN, source: "faq", suggestions: SUGGEST, unknown: true };
 }

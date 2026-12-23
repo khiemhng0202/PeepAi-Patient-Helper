@@ -4,7 +4,7 @@ import { getSignal, type PatientSignal } from "./api.ts";
 import { CloseDialog, DispatchDialog } from "./dialogs.tsx";
 import { EegSection } from "./EegMonitor.tsx";
 import { SignalMonitor } from "./SignalMonitor.tsx";
-import { CARE_CATEGORY_VI, CONDITION_VI, NEED_VI, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isOpen, isUrgent, patientLocation, patternReason } from "./labels.ts";
+import { CARE_CATEGORY_VI, CONDITION_VI, needVi, OUTCOME_VI, PATTERN_HOW, PATTERN_VI, elapsed, hms, initials, isDanger, isOpen, isUrgent, isWithPatient, patientLocation, realertText, patternReason } from "./labels.ts";
 import { StatusChip, deviceText, type BoardEvent } from "./overview.tsx";
 import { Button, Chip, ErrorNote, Icon, PatternGlyph } from "./ui.tsx";
 
@@ -33,6 +33,7 @@ export function PatientPanel({
   notice,
   onClose,
   onAck,
+  onArrive,
   onDispatch,
   onResolve,
 }: {
@@ -44,6 +45,7 @@ export function PatientPanel({
   notice: string | null;
   onClose: () => void;
   onAck: () => Promise<void>;
+  onArrive: () => Promise<void>;
   onDispatch: () => Promise<void>;
   onResolve: (o: AlertOutcome) => Promise<void>;
 }) {
@@ -83,14 +85,20 @@ export function PatientPanel({
   }
 
   const acked = alert.acknowledgedAt != null;
+  const again = open && alert.realertAt != null;
+  const here = isWithPatient(alert);
+  const [retry, setRetry] = useState<"ack" | "arrive">("ack");
   const dispatched = alert.dispatchedAt != null;
   const dialogProps = { name, location, busy: pending, failed, onClose: () => show(null) };
 
   const timeline: { label: string; at?: number }[] = [
     { label: "Nhận tín hiệu HELP", at: alert.createdAt },
     { label: "Gửi tới người chăm / bệnh viện", at: alert.deliveredAt },
-    ...(alert.need ? [{ label: `Bệnh nhân báo cần: ${NEED_VI[alert.need].toLowerCase()}`, at: alert.needAt }] : []),
+    ...(alert.need ? [{ label: `Bệnh nhân báo cần: ${needVi(alert).toLowerCase()}`, at: alert.needAt }] : []),
     { label: "Có người nhận", at: alert.acknowledgedAt },
+    ...(alert.realertAt != null ? [{ label: `${realertText(alert)}, đã báo động lại${(alert.realertCount ?? 1) > 1 ? ` (${alert.realertCount} lần)` : ""}`, at: alert.realertAt }] : []),
+    ...(alert.renewedAt != null ? [{ label: "Có người nhận lại", at: alert.renewedAt }] : []),
+    { label: "Có người tới nơi", at: alert.arrivedAt },
     { label: "Điều xe cấp cứu", at: alert.dispatchedAt },
     alert.status === "cancelled"
       ? { label: "Bệnh nhân hủy (báo giả)", at: alert.resolvedAt }
@@ -109,6 +117,7 @@ export function PatientPanel({
             <div className="flex flex-wrap gap-2">
               {urgent && <Chip tone="danger" icon="alert">KHẨN</Chip>}
               <StatusChip alert={alert} />
+              {isDanger(alert) && <Chip tone="danger" icon="bell">Cần tới ngay</Chip>}
               {alert.repeatCount > 0 && <Chip>Gọi {alert.repeatCount + 1} lần</Chip>}
             </div>
             <p className="leading-tight">
@@ -123,7 +132,7 @@ export function PatientPanel({
           </p>
           {alert.need && (
             <p className={`mt-2 rounded-lg px-3 py-2 text-lg font-semibold ${urgent ? "bg-white text-danger" : "bg-accentsoft text-accent"}`}>
-              Bệnh nhân báo cần: {NEED_VI[alert.need]}
+              Bệnh nhân báo cần: {needVi(alert)}
             </p>
           )}
           {patient && (
@@ -137,7 +146,7 @@ export function PatientPanel({
 
       {/* 2. Actions. First in reading order; on narrow screens they stick to the bottom edge. */}
       <div role="group" aria-label="Xử lý cảnh báo" className="border-border bg-card px-4 pb-4 sm:px-5 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:order-last max-lg:mt-auto max-lg:border-t max-lg:pt-3 max-lg:short:static lg:border-b">
-        {failed && !dialog && <div className="mb-3"><ErrorNote>Máy chủ chưa ghi nhận “Nhận cảnh báo”. Kiểm tra kết nối rồi thử lại.</ErrorNote></div>}
+        {failed && !dialog && <div className="mb-3"><ErrorNote>Máy chủ chưa ghi nhận “{retry === "arrive" ? "Đã có người tới" : "Nhận cảnh báo"}”. Kiểm tra kết nối rồi thử lại.</ErrorNote></div>}
         <p role="status" className={done ? "enter mb-3 flex items-center gap-2 font-medium text-ok" : "sr-only"}>
           {done && <><Icon name="check" /> Đã ghi nhận: {done}</>}
           {pending && "Đang gửi…"}
@@ -146,23 +155,45 @@ export function PatientPanel({
           <>
             {!done && !failed && (
               <p className="tnum mb-3 text-mutedfg max-sm:text-sm">
-                {dispatched
+                {again
+                  ? `${realertText(alert)}. Đã báo động lại lúc ${hms(alert.realertAt!)}. Cần một người tới ngay.`
+                  : here
+                  ? `Có người tới lúc ${hms(alert.arrivedAt!)}. Đóng cảnh báo khi xử lý xong.`
+                  : dispatched
                   ? `Đã ghi nhận điều xe lúc ${hms(alert.dispatchedAt!)}. Đóng cảnh báo khi xử lý xong.`
                   : acked
-                    ? `Có người nhận lúc ${hms(alert.acknowledgedAt!)}. Kiểm tra bệnh nhân rồi quyết định.`
+                    ? `Có người nhận lúc ${hms(alert.acknowledgedAt!)}. ${alert.arriveBy ? `Chưa ai báo đã tới thì ${hms(alert.arriveBy)} máy báo động lại.` : "Kiểm tra bệnh nhân rồi quyết định."}`
                     : "Chưa có ai nhận cảnh báo này."}
               </p>
             )}
-            {!acked && (
+            {open && !here && (acked || dispatched) && (
               <Button
-                variant={dispatched ? "outline" : "primary"}
+                variant="primary"
                 icon="check"
-                className={`mb-3 w-full ${dispatched ? "" : "min-h-14 text-lg font-bold"}`}
+                className="mb-3 min-h-14 w-full text-lg font-bold"
                 disabled={pending}
-                busy={pending && !dialog}
-                onClick={() => void run("Nhận cảnh báo", onAck)}
+                busy={pending && !dialog && retry === "arrive"}
+                onClick={() => {
+                  setRetry("arrive");
+                  void run("Đã có người tới", onArrive);
+                }}
               >
-                Nhận cảnh báo
+                Đã có người tới
+              </Button>
+            )}
+            {(!acked || again) && (
+              <Button
+                variant={dispatched || again ? "outline" : "primary"}
+                icon="check"
+                className={`mb-3 w-full ${dispatched || again ? "" : "min-h-14 text-lg font-bold"}`}
+                disabled={pending}
+                busy={pending && !dialog && retry === "ack"}
+                onClick={() => {
+                  setRetry("ack");
+                  void run("Nhận cảnh báo", onAck);
+                }}
+              >
+                {again ? "Tôi nhận ca này" : "Nhận cảnh báo"}
               </Button>
             )}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-3">
@@ -212,7 +243,7 @@ export function PatientPanel({
 
       {/* Only while open: if the patient cancels or a colleague closes the alert, the dialog goes too. */}
       {open && dialog === "dispatch" && (
-        <DispatchDialog {...dialogProps} dispatchedAt={alert.dispatchedAt} onConfirm={() => void run("Điều xe cấp cứu", onDispatch)} />
+        <DispatchDialog {...dialogProps} alert={alert} patient={patient} now={now} dispatchedAt={alert.dispatchedAt} onConfirm={() => void run("Điều xe cấp cứu", onDispatch)} />
       )}
       {open && dialog === "close" && (
         <CloseDialog {...dialogProps} onConfirm={(o) => void run(`Đóng cảnh báo, ${OUTCOME_VI[o].toLowerCase()}`, () => onResolve(o))} />

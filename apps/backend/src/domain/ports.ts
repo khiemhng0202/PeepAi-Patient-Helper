@@ -44,6 +44,8 @@ export type AlertEventType =
   | "alert_escalated"
   | "alert_cancelled"
   | "alert_acknowledged"
+  | "alert_realerted"
+  | "alert_arrived"
   | "alert_dispatched"
   | "alert_resolved"
   | "device_offline";

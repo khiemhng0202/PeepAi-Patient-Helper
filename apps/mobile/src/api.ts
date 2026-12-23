@@ -1,4 +1,4 @@
-import type { Alert, CareCategory, DependencyLevel, Fatigue, JawControl, LocationType, NeedId, PatientProfile, Role, SensorHealth, SensorSample } from "@peep/types";
+import type { Alert, CareCategory, DependencyLevel, Fatigue, JawControl, LocationType, NeedDetailId, NeedId, PatientProfile, Role, SensorHealth, SensorSample } from "@peep/types";
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -48,14 +48,25 @@ export const DEMO_PATIENTS = [
   { id: "p-ward-215", name: "Hoàng Văn H", help: "Cắn – dừng – cắn", where: "Phòng 215 · Thần kinh", hospital: HOSPITAL, contacts: [{ name: "Vợ", phone: "096xxxxxxx" }] },
 ];
 
+/** fetch that gives up: on a dead network a call for help must fail in seconds, not hang. */
+async function ask(url: string, init: RequestInit = {}, ms = 10_000): Promise<Response> {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: c.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function get<T>(path: string, token: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await ask(`${API_URL}${path}`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<T>;
 }
 
 async function post<T>(path: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await ask(`${API_URL}${path}`, {
     method: "POST",
     // Fastify rejects an empty body that is declared as JSON (400).
     headers: { ...(body ? { "content-type": "application/json" } : {}), authorization: `Bearer ${token}` },
@@ -66,7 +77,7 @@ async function post<T>(path: string, token: string, body?: unknown): Promise<T> 
 }
 
 export async function login(username: string, password: string): Promise<Session> {
-  const res = await fetch(`${API_URL}/auth/login`, {
+  const res = await ask(`${API_URL}/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
@@ -81,8 +92,8 @@ export const simulate = (token: string, patientId: string, scenario: string) =>
 export const cancelGesture = (token: string, patientId: string) =>
   post<unknown>(`/patients/${patientId}/cancel`, token);
 
-export const setNeed = (token: string, patientId: string, need: NeedId) =>
-  post<Alert>(`/patients/${patientId}/need`, token, { need });
+export const setNeed = (token: string, patientId: string, need: NeedId, detail?: NeedDetailId) =>
+  post<Alert>(`/patients/${patientId}/need`, token, { need, ...(detail && { detail }) });
 
 export const latestAlert = (token: string, patientId: string) => get<Alert | null>(`/patients/${patientId}/alert`, token);
 
@@ -91,6 +102,8 @@ export interface ChatReply {
   source: "faq" | "model" | "guard" | "talk";
   /** Someone may be in danger: offer to dial 115. */
   urgent?: boolean;
+  /** The question was not understood. */
+  unknown?: boolean;
   suggestions: string[];
 }
 
@@ -98,15 +111,17 @@ export const askPeep = (token: string, message: string) => post<ChatReply>("/cha
 
 export const ackAlert = (token: string, alertId: string) => post<Alert>(`/alerts/${alertId}/ack`, token);
 
+export const arriveAlert = (token: string, alertId: string) => post<Alert>(`/alerts/${alertId}/arrive`, token);
+
 export async function caregiverAlerts(token: string): Promise<Alert[]> {
-  const res = await fetch(`${API_URL}/caregiver/alerts`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await ask(`${API_URL}/caregiver/alerts`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<Alert[]>;
 }
 
 export async function getSignal(token: string, patientId: string, view?: "live" | "pattern"): Promise<PatientSignal> {
   const q = view ? `?view=${view}` : "";
-  const res = await fetch(`${API_URL}/patients/${patientId}/signal${q}`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await ask(`${API_URL}/patients/${patientId}/signal${q}`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<PatientSignal>;
 }
@@ -136,6 +151,7 @@ export interface AnsweredBy {
 export interface MyAlert {
   alert: Alert | null;
   answeredBy: AnsweredBy | null;
+  arrivedBy?: AnsweredBy | null;
 }
 
 /** A failed request. `field` points the caregiver form at the bad input. */
@@ -149,15 +165,15 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+async function req<T>(path: string, init: RequestInit = {}, token?: string, ms?: number): Promise<T> {
+  const res = await ask(`${API_URL}${path}`, {
     ...init,
     headers: {
       ...(init.body ? { "content-type": "application/json" } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...init.headers,
     },
-  });
+  }, ms);
   if (!res.ok) {
     let message = `${res.status}`;
     let field: string | undefined;
@@ -182,7 +198,7 @@ export const pair = (code: string): Promise<Session & { patient: PatientWithHeal
 export const me = (token: string): Promise<PatientMe | CaregiverMe> => req("/me", {}, token);
 export const myAlert = (token: string): Promise<MyAlert> => req("/me/alert", {}, token);
 export const callHelp = (token: string, patientId: string): Promise<Alert> =>
-  req(`/patients/${patientId}/help`, { method: "POST" }, token);
+  req(`/patients/${patientId}/help`, { method: "POST" }, token, 6000);
 export const pairCode = (token: string, patientId: string): Promise<{ code: string; expiresAt: number }> =>
   req(`/caregiver/patients/${patientId}/pair-code`, { method: "POST" }, token);
 
@@ -200,3 +216,10 @@ export interface NewPatientInput {
 }
 export const createCaregiverPatient = (token: string, input: NewPatientInput): Promise<PatientProfile> =>
   req("/caregiver/patients", { method: "POST", body: JSON.stringify(input) }, token);
+
+// Alerts while the app is closed.
+export const pushKey = (token: string): Promise<{ key: string }> => req("/push/key", {}, token);
+const pushPost = <T,>(path: string, token: string, body: unknown): Promise<T> => req(path, { method: "POST", body: JSON.stringify(body) }, token);
+export const pushOn = (token: string, endpoint: string) => pushPost<{ ok: boolean }>("/me/push", token, { endpoint });
+export const pushOff = (token: string, endpoint: string) => pushPost<{ ok: boolean }>("/me/push/remove", token, { endpoint });
+export const pushTest = (token: string) => pushPost<{ sent: number }>("/me/push/test", token, {});

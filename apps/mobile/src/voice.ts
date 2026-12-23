@@ -106,19 +106,35 @@ export function onVoices(fn: () => void): () => void {
   return () => s.removeEventListener("voiceschanged", fn);
 }
 
-/** Say a sentence with the voice on this device. Silent when it has none for the language. */
-export function say(text: string, lang: string): void {
+export const isSpeaking = () => speaking;
+
+/**
+ * Say a sentence with the voice on this device. Silent when it has none for the language.
+ * Resolves when the sentence is over, or cut off, so that listening can start after it.
+ */
+export function say(text: string, lang: string): Promise<void> {
   const voice = voiceFor(lang);
-  if (!voice || !text) return;
-  const u = new w.SpeechSynthesisUtterance(text);
-  u.voice = voice;
-  u.lang = voice.lang;
-  u.rate = 0.95;
-  u.onstart = () => (speaking = true);
-  u.onend = u.onerror = () => (speaking = false);
-  w.speechSynthesis.cancel();
-  w.speechSynthesis.speak(u);
+  // Nothing to hear: leave a moment to read the text on the screen.
+  if (!voice || !text) return new Promise((r) => setTimeout(r, text ? 1500 : 0));
+  return new Promise((resolve) => {
+    const u = new w.SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.rate = 0.95;
+    u.onstart = () => (speaking = true);
+    // Some browsers never report the end of a sentence.
+    const guard = setTimeout(() => u.onend(), 4000 + text.length * 120);
+    u.onend = u.onerror = () => {
+      clearTimeout(guard);
+      if (spoken === u) speaking = false;
+      resolve();
+    };
+    spoken = u;
+    w.speechSynthesis.cancel();
+    w.speechSynthesis.speak(u);
+  });
 }
+let spoken: any = null;
 
 export function stopSaying(): void {
   speaking = false;
@@ -131,6 +147,8 @@ const audio = () => (ctx ??= new (w.AudioContext ?? w.webkitAudioContext)());
 let chimeUntil = 0;
 /** Two falling tones, twice. Loud enough to notice, not a siren. */
 export const chime = () => play([880, 660, 880, 660], 0.3);
+/** Rising and longer: trouble breathing or chest pain. Told apart from chime() without looking. */
+export const chimeDanger = () => play([880, 1175, 1568, 880, 1175, 1568, 880, 1175, 1568], 0.35);
 /** One short rising pair: "I am listening". */
 export const ding = () => play([660, 990], 0.18);
 
@@ -154,6 +172,31 @@ function play(notes: number[], loudness: number): void {
     chimeUntil = Date.now() + notes.length * 200 + 400;
   } catch {
     /* no audio on this device */
+  }
+}
+
+/** How far the microphone rises above the quietest moment, in dB. Nothing is kept. */
+export async function micLevels(ms: number): Promise<number | "denied"> {
+  let low = Infinity;
+  let high = -Infinity;
+  let stop: () => void;
+  try {
+    stop = await openEars({ models: [], cries: false, onLevel: (db) => ((low = Math.min(low, db)), (high = Math.max(high, db))) });
+  } catch {
+    return "denied";
+  }
+  await new Promise((r) => setTimeout(r, ms));
+  stop();
+  return high > low ? high - low : 0;
+}
+
+/** Battery of this phone; null when the browser does not tell. */
+export async function batteryPct(): Promise<{ level: number; charging: boolean } | null> {
+  try {
+    const b = await w.navigator.getBattery();
+    return { level: Math.round(b.level * 100), charging: !!b.charging };
+  } catch {
+    return null;
   }
 }
 

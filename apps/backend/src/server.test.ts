@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AlertService } from "./domain/alert-service.ts";
-import { InMemoryRepository, ManualClock, RecordingHub, RecordingNotifier } from "./adapters/memory.ts";
+import { InMemoryRepository, ManualClock, RecordingHub, RecordingNotifier, realClock } from "./adapters/memory.ts";
 import { buildApp } from "./server.ts";
+import { PushNotifier } from "./adapters/push.ts";
 import { socketStaffAllowed, signToken } from "./auth.ts";
 import { seed } from "./seed.ts";
 
@@ -203,6 +204,10 @@ test("/need attaches the patient's need to their open call", async () => {
   assert.equal(other.statusCode, 403, "never another patient");
   const ok = await instance.inject({ method: "POST", url: "/patients/p-ward-204/need", headers: auth, payload: { need: "breath" } });
   assert.equal(JSON.parse(ok.body).need, "breath");
+  const send = (payload: object) => instance.inject({ method: "POST", url: "/patients/p-ward-204/need", headers: auth, payload });
+  assert.equal(JSON.parse((await send({ need: "pain", detail: "belly" })).body).needDetail, "belly");
+  assert.equal((await send({ need: "pain", detail: "hot" })).statusCode, 400, "a detail must belong to its need");
+  assert.equal(JSON.parse((await send({ need: "thirst" })).body).needDetail, undefined, "a new need drops the old detail");
   await instance.close();
 });
 
@@ -321,4 +326,42 @@ test("the live socket is refused without a staff token", () => {
   assert.equal(socketStaffAllowed(undefined, SECRET), false);
   assert.equal(socketStaffAllowed(signToken({ userId: "u-care1", role: "family_caregiver" }, SECRET, "1h"), SECRET), false);
   assert.equal(socketStaffAllowed(signToken({ userId: "u-disp1", role: "dispatcher" }, SECRET, "1h"), SECRET), true);
+});
+
+test("only someone who can reach the call can say they arrived; the patient sees who", async () => {
+  const { instance } = await app();
+  const as = async (u: string) => ({ authorization: `Bearer ${await token(instance, u)}` });
+  const [pat, care] = [await as("pat1"), await as("care1")];
+  const alert = JSON.parse((await instance.inject({ method: "POST", url: "/patients/p-ward-204/help", headers: pat })).body);
+  const arrive = (headers: Record<string, string>, id = alert.id) => instance.inject({ method: "POST", url: `/alerts/${id}/arrive`, headers });
+  const reg = JSON.parse((await instance.inject({ method: "POST", url: "/auth/register", payload: { displayName: "Minh", phone: "0977777777", password: "longpass1" } })).body);
+  assert.equal((await arrive({ authorization: `Bearer ${reg.token}` })).statusCode, 403);
+  assert.equal((await arrive(pat)).statusCode, 403);
+  assert.equal((await arrive(care, "nope")).statusCode, 404);
+  assert.equal((await arrive(care)).statusCode, 200);
+  const mine = JSON.parse((await instance.inject({ method: "GET", url: "/me/alert", headers: pat })).body);
+  assert.equal(mine.arrivedBy.role, "family_caregiver");
+  assert.equal(mine.alert.status, "acknowledged");
+  await instance.close();
+});
+
+test("push: only a caregiver registers a phone, and only at a real push service", async () => {
+  const repo = new InMemoryRepository();
+  seed(repo);
+  const push = new PushNotifier({ repo, next: { notify() {} }, post: (async () => new Response(null, { status: 201 })) as unknown as typeof fetch });
+  const service = new AlertService({ repo, notifier: push, hub: { broadcast() {} }, clock: realClock, scheduler: { after: () => () => {} } });
+  const instance = await buildApp({ service, repo, secret: "s", push });
+  const as = async (u: string) => ({ authorization: `Bearer ${await token(instance, u)}` });
+  const [pat, care] = [await as("pat1"), await as("care1")];
+  const post = (url: string, headers: Record<string, string>, payload?: object) => instance.inject({ method: "POST", url, headers, ...(payload && { payload }) });
+  const endpoint = "https://fcm.googleapis.com/fcm/send/x";
+  assert.equal((await post("/me/push", pat, { endpoint })).statusCode, 403);
+  assert.equal((await post("/me/push", care, { endpoint: "http://10.0.0.1/" })).statusCode, 400);
+  assert.equal((await post("/me/push", care, { endpoint })).statusCode, 200);
+  assert.equal(JSON.parse((await instance.inject({ method: "GET", url: "/push/key", headers: care })).body).key, push.publicKey);
+  assert.equal(JSON.parse((await post("/me/push/test", care)).body).sent, 1);
+  assert.equal((await post("/me/push/test", care)).statusCode, 429);
+  await post("/me/push/remove", care, { endpoint });
+  assert.equal(push.of("u-care1").length, 0);
+  await instance.close();
 });

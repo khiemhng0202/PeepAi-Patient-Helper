@@ -1,4 +1,4 @@
-import type { NeedId } from "@peep/types";
+import type { NeedDetailId, NeedId } from "@peep/types";
 
 // What a spoken sentence, or a cry, is allowed to do. Pure code, no microphone here.
 //
@@ -7,14 +7,15 @@ import type { NeedId } from "@peep/types";
 // cancelling a call or taking a case always needs a finger on a button.
 
 export type Heard =
-  | { kind: "call"; need?: NeedId; seconds: number }
-  | { kind: "need"; need: NeedId }
+  | { kind: "call"; need?: NeedId; detail?: NeedDetailId; seconds: number }
+  | { kind: "need"; need: NeedId; detail?: NeedDetailId }
   /** Heard "cancel" or "not needed": point at the button, never cancel by voice. */
   | { kind: "stop" }
   /** Heard "I'm coming": ask which case and wait for a tap. */
   | { kind: "coming" }
   | { kind: "dial115" }
-  | { kind: "question"; text: string }
+  /** `unsure`: said to "PEEP ơi" but not understood; it may be a plea. */
+  | { kind: "question"; text: string; unsure?: true }
   | { kind: "nothing" };
 
 export function plain(s: string): string {
@@ -35,7 +36,7 @@ const NOT_NEEDED = has(
 );
 // The person may be in danger: a refusal in the same breath does not count.
 const DANGER = has("kho tho", "khong tho( duoc| noi)?", "ngat tho", "nghet tho", "ngung tho", "bat tinh", "ngat xiu", "xiu( roi)?", "co giat", "chay mau( .*)?", "sap ngat", "chong mat", "(te|nga) (xuong|roi|tu|trong|ngoai|cau thang|o)( .*)?", "ong (tho|dan|truyen)( .*)? (tuot|roi|sut|tut)( ra)?", "chay (roi|nha)", "co khoi", "dien giat", "tim tai", "hoc( .*)?", "sac( .*)?", "tim (het |ngat )?(ca )?(mat|moi|nguoi)( .*)?", "can t breathe", "cannot breathe", "not breathing", "choking", "bleeding", "unconscious");
-const HELP = has("cuu", "cuu (toi|voi|em|con|minh|me|ba|bo|ong)", "goi cuu", "keu cuu", "cap cuu", "giup (toi|voi|em|con|minh|do)", "can giup", "can (nguoi )?(giup|ho tro)", "(goi|keu) (y ta|dieu duong|bac si|nguoi|benh vien|ho)", "bao (y ta|dieu duong|bac si|benh vien)", "nguy (hiem|kich|cap)", "khong on( dau)?", "goi ai( do)?( di)?", "khan cap", "sos", "help( me)?", "emergency", "call (the )?(nurse|doctor|for help)", "need help");
+const HELP = has("cuu", "cuu (toi|voi|em|con|minh|me|ba|bo|ong)", "goi cuu", "keu cuu", "goi lai", "call again", "cap cuu", "giup (toi|voi|em|con|minh|do)", "can giup", "can (nguoi )?(giup|ho tro)", "(goi|keu) (y ta|dieu duong|bac si|nguoi|benh vien|ho)", "bao (y ta|dieu duong|bac si|benh vien)", "nguy (hiem|kich|cap)", "khong on( dau)?", "goi ai( do)?( di)?", "khan cap", "sos", "help( me)?", "emergency", "call (the )?(nurse|doctor|for help)", "need help");
 const CALL_115 = has("(goi|keu|bam|quay so) (so )?(115|mot mot nam|cap cuu 115|mot tram muoi lam)", "call (115|an ambulance)", "(goi|keu) xe (cap cuu|cuu thuong)", "mot tram muoi lam", "goi cap cuu");
 const COMING = has("(toi|minh|em|con|anh|chi|chau) (dang |se )?(den|toi|qua|ve|chay qua|chay ve|len)( ngay| lien| day| roi)?", "dang (den|toi|qua|tren duong)", "(tui|tau|toi|minh|em|con|anh|chi|chau) (vo|vao|sang|chay|xuong)( .*)?", "(tui|tau) (den|toi|qua|ve|len)( .*)?", "(qua|toi|den|vo|sang) (lien|ngay|chu|day|gio)", "(nua|phut) (toi|tui|em|minh|con) (co mat|toi|den|qua)", "(toi|tui|em|minh|con|chi|anh) (xu ly|nhan|lo) (ca|vu|cho|canh)( .*)?", "nhan (ca|canh bao)", "(sap|gan) (toi|den)( .*)?", "co mat (lien|ngay)", "(em|toi|tui|minh|con|chau) (dang )?(len|xuong|trong) thang may( .*)?", "de (toi|tui|em|minh|con) di( .*)?", "de (toi|minh|em|con) (lo|qua|len)", "(i m|i am) (coming|on my way)", "on my way");
 const ASKS = has("sao", "gi", "the nao", "o dau", "bao lau", "khi nao", "tai sao", "ai", "may", "bao nhieu", "la sao", "lam sao", "duoc khong", "phai khong", "co khong", "co .* khong", "what", "how", "why", "when", "who", "where");
@@ -69,8 +70,10 @@ export interface Listener {
   /**
    * "call": the person tapped the button for calling, so words we do not understand still
    * start a call, with a longer countdown. "ask": they tapped the microphone of SmartBot.
+   * "wake": they said "PEEP ơi", which may be the start of a chat. Words we do not understand are
+   * asked about before anyone is called.
    */
-  purpose?: "call" | "ask";
+  purpose?: "call" | "ask" | "wake";
   /** The patient already has an open call. */
   open?: boolean;
 }
@@ -83,6 +86,12 @@ export const COUNTDOWN_UNSURE = 10;
 
 /** Decide what one utterance means. `alternatives` holds the engine's guesses, best first. */
 export function interpret(alternatives: string[], who: Listener): Heard {
+  const h = decide(alternatives, who);
+  const detail = (h.kind === "call" || h.kind === "need") && h.need ? alternatives.map((s) => readDetail(h.need!, s)).find(Boolean) : undefined;
+  return detail ? ({ ...h, detail } as Heard) : h;
+}
+
+function decide(alternatives: string[], who: Listener): Heard {
   const all = alternatives.map((s) => s.trim()).filter(Boolean);
   if (all.length === 0) return { kind: "nothing" };
   const best = marked(all[0]!);
@@ -98,6 +107,9 @@ export function interpret(alternatives: string[], who: Listener): Heard {
 
   const need = NEEDS.find(([, r]) => r.test(best))?.[0];
   if (danger) return who.open ? { kind: "need", need: "breath" === need ? "breath" : (need ?? "other") } : { kind: "call", need, seconds: COUNTDOWN_DANGER };
+  // "Có ai tới chưa?" is about the call, not a new one.
+  const local = topicOf(all[0]!, "patient");
+  if (!need && !PLEA.test(words) && (local === "status" || local === "clock")) return { kind: "question", text: all[0]! };
   // "Gọi cứu bằng cách nào?" is a question. "Cứu tôi, sao không ai tới?" is a call.
   if (/ (ti ?vi|phim) .*(cuu|goi) /.test(words)) return { kind: "question", text: all[0]! };
   if (HOW_TO.test(words) && (!need || / (nut|bam) /.test(words))) return { kind: "question", text: all[0]! };
@@ -110,7 +122,65 @@ export function interpret(alternatives: string[], who: Listener): Heard {
   if (help) return who.open ? (need ? { kind: "need", need } : { kind: "call", seconds: COUNTDOWN }) : { kind: "call", need, seconds: COUNTDOWN };
   if (need && (!asks || / (toi|em|con|tui|minh|qua) /.test(best))) return who.open ? { kind: "need", need } : { kind: "call", need, seconds: COUNTDOWN };
   if (who.purpose === "call" && !who.open && !asks && !CHAT.test(best)) return { kind: "call", seconds: COUNTDOWN_UNSURE };
+  if (who.purpose === "wake" && !who.open && !asks && !CHAT.test(best)) return { kind: "question", text: all[0]!, unsure: true };
   return { kind: "question", text: all[0]! };
+}
+
+// ---------- Conversation ----------
+
+const PLEA = has("(cuu|giup) (toi|voi|em|con|minh|me|ba|bo|ong|tui)", "sao (khong|chua) ai .*");
+const STATUS = has(
+  "co ai (toi|den|qua|nhan|nghe|biet|tra loi)( .*)? chua", "ai (dang |se |sap )?(toi|den|qua)", "(lau|cham) (qua|vay|the)( .*)?", "bao lau nua", "(doi|cho)( duoc)? bao lau", "(cuoc goi|tinh hinh|tinh trang)( .*)?", "(benh vien|con|chau|nguoi nha|y ta|dieu duong|bac si|vo|chong) (da )?(biet|nhan|hay|toi|den|toi noi)( .*)? chua", "da goi( .*)? chua", "is (anyone|someone|help) coming", "who is coming", "how long",
+);
+const STATUS_END = / (toi|den|gui|bao|nhan|goi|qua)( duoc)? chua( (vay|ha|nhi|ta|roi|a|the))? $/;
+const CLOCK = / (may gio( roi)?|(hom nay|bua nay)( la)? (thu may|ngay may|ngay bao nhieu|ngay gi)|thu may|what time is it|what day is it)( (vay|ha|nhi|ta|roi|a|the|em|con|peep))* $/;
+const SUMMARY = has("tom tat", "may (lan|cuoc|ca)( .*)?", "bao nhieu (lan|cuoc|ca)( .*)?", "hom nay (the nao|sao|ra sao|co gi|co chuyen gi)", "(co gi|chuyen gi) (moi|hom nay)", "lan (cuoi|gan nhat|moi nhat)( .*)?", "hay (can|goi) gi( .*)?", "(hom nay|bua nay) .*(goi|can)( .*)?", "summary", "how many (calls|times)( .*)?");
+/** The state of someone's health is not something to count. */
+const HEALTH = has("benh tinh", "thuoc", "huyet ap", "sot", "suc khoe", "chan doan", "lieu", "vien");
+const BYE = / (thoi|thoi nha|thoi duoc roi|duoc roi|du roi|vay thoi|vay du roi|het roi|khong (can |hoi |co )?(nua|gi nua|gi|con gi)( nua)?|(da )?cam on( .*)?|tam biet|bye|im( di| lang)?|dung (noi|nghe)( nua)?|ngung( lai)?|nghi di|ngu di|stop|thank you|thanks|goodbye) $/;
+
+export type Topic = "status" | "summary" | "clock" | "bye";
+/** Questions the phone answers itself, from the app's own data or its clock. */
+export function topicOf(text: string, role: "patient" | "caregiver"): Topic | null {
+  const s = ` ${plain(text)} `.replace(/ (peep|pip|bip) (oi|a) /, " ").replace(/ (nha|nhe|a|nghe|luon) $/, " ");
+  if (BYE.test(s) && s.split(" ").length <= 8 && s.indexOf(s.match(BYE)![1]!) <= 4) return "bye";
+  if (CLOCK.test(s)) return "clock";
+  if (role === "patient") return STATUS.test(s) || STATUS_END.test(s) ? "status" : null;
+  return SUMMARY.test(s) && !HEALTH.test(s) ? "summary" : null;
+}
+
+/** An answer to "Bạn có cần gọi người tới giúp không?". Null when it is not clear. */
+export function yesNo(alternatives: string[]): "yes" | "no" | null {
+  for (const raw of alternatives) {
+    const n = raw.normalize("NFC").toLowerCase();
+    const s = plain(raw);
+    if (/^(da |a |u |um |o )*(khong|khoi|thoi|no|ko|hong)( (can|phai|sao|co|gi|dau|a|nha|cam on|goi|nua|em|con|di|dang))*$/.test(s) || /^đừng( |$)/.test(n)) return "no";
+    if (/^(co|u|uh|um|uhm|ua|o|vang|da|goi|can|ok|okay|yes|yeah|roi|phai|giup|lam on|please)( (co|a|di|chu|nha|phai|goi|can|giup|lien|ngay|toi|voi|em|con|di|vang|u))*$/.test(s) || /^đúng( |$)/.test(n)) return "yes";
+  }
+  return null;
+}
+
+// Marks matter here: "đầu" is the head, "đâu" is where and "đau" is pain.
+const DETAILS: [NeedId, NeedDetailId, RegExp][] = [
+  ["pain", "throat", / (họng|cuống họng|throat) /],
+  ["pain", "head", / (đầu|trán|thái dương|head) /],
+  ["pain", "chest", / (ngực|tim|chest) /],
+  ["pain", "belly", / (bụng|bao tử|dạ dày|dạ dầy|belly|stomach) /],
+  ["pain", "back", / (lưng|cột sống|xương cụt|hông|mông|back) /],
+  ["pain", "limb", / (tay|chân|vai|gối|đùi|cổ|arm|leg) /],
+  ["temperature", "hot", / (nóng|nực|bức|hot) /],
+  ["temperature", "cold", / (lạnh|rét|ớn|cold) /],
+  ["toilet", "change", / (tã|bỉm|ướt|thay|change) /],
+  ["toilet", "go", / (vệ sinh|tiểu|tiện|cầu|đái|ỉa|mắc|buồn|đi|toilet|bathroom) /],
+  ["position", "left", / (trái|left) /],
+  ["position", "right", / (bên phải|phải|right) /],
+  ["position", "sit", / (ngồi|dậy|sit) /],
+];
+/** The second answers a need can have, in the order of the buttons. */
+export const detailsOf = (need: NeedId): NeedDetailId[] => DETAILS.filter(([n]) => n === need).map(([, d]) => d);
+export function readDetail(need: NeedId, text: string): NeedDetailId | undefined {
+  const s = ` ${text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `.replace(/ không phải /g, " ");
+  return DETAILS.find(([n, , r]) => n === need && r.test(s))?.[1];
 }
 
 // ---------- Three cries ----------

@@ -1,4 +1,5 @@
-import type { Alert, AlertOutcome, NeedId, Role, SensorHealth } from "@peep/types";
+import { isDangerNeed } from "@peep/types";
+import type { Alert, AlertOutcome, NeedDetailId, NeedId, Role, SensorHealth } from "@peep/types";
 import type { AlertEvent, Clock, Hub, Notifier, Repository, Scheduler } from "./ports.ts";
 
 /** A request names an alert or patient that does not exist. The server answers 404. */
@@ -12,12 +13,21 @@ export interface AlertConfig {
   /** Caregiver-then-hospital escalation timeout for standard patients (D8). */
   escalationTimeoutMs: number;
   lowBatteryPct: number;
+  /** After "on my way", how long until someone must have said "I am here". */
+  arrivalTimeoutMs: number;
+  /** The same, when the patient reported a dangerous need. */
+  dangerArrivalMs: number;
+  /** A patient pressing again and again does not ring everybody more often than this. */
+  recallGapMs: number;
 }
 
 export const DEFAULT_CONFIG: AlertConfig = {
   retractWindowMs: 10_000,
   escalationTimeoutMs: 60_000,
   lowBatteryPct: 15,
+  arrivalTimeoutMs: 180_000,
+  dangerArrivalMs: 120_000,
+  recallGapMs: 15_000,
 };
 
 interface Deps {
@@ -37,6 +47,7 @@ export class AlertService {
   private scheduler: Scheduler;
   private config: AlertConfig;
   private escalations = new Map<string, () => void>();
+  private arrivals = new Map<string, () => void>();
 
   constructor(d: Deps) {
     this.repo = d.repo;
@@ -68,6 +79,12 @@ export class AlertService {
     const open = this.repo.getOpenAlertForPatient(patientId);
     if (open) {
       open.repeatCount += 1;
+      // Somebody answered before, yet the patient calls again: do not stay silent.
+      const handled = open.acknowledgedAt != null || open.dispatchedAt != null;
+      if (handled && (open.realertAt == null || this.clock.now() - open.realertAt >= this.config.recallGapMs)) {
+        this.realert(open, "recalled");
+        return open;
+      }
       this.repo.saveAlert(open);
       this.emit("alert_updated", patientId, open);
       return open;
@@ -134,6 +151,42 @@ export class AlertService {
     this.emit("alert_escalated", alert.patientId, alert);
   }
 
+  /** Start (or restart) the wait for "I am here". */
+  private watchArrival(alert: Alert): void {
+    this.clearArrival(alert);
+    const wait = isDangerNeed(alert) ? this.config.dangerArrivalMs : this.config.arrivalTimeoutMs;
+    alert.arriveBy = this.clock.now() + wait;
+    this.arrivals.set(alert.id, this.scheduler.after(wait, () => this.overdue(alert.id)));
+  }
+
+  private clearArrival(alert: Alert): void {
+    this.arrivals.get(alert.id)?.();
+    this.arrivals.delete(alert.id);
+    alert.arriveBy = undefined;
+  }
+
+  private overdue(alertId: string): void {
+    const alert = this.repo.getAlert(alertId);
+    if (!alert || isClosed(alert)) return;
+    this.realert(alert, alert.realertReason ?? "late");
+  }
+
+  /** Alert the caregiver and the hospital again, and keep doing so until somebody reacts. */
+  private realert(alert: Alert, reason: "late" | "recalled"): void {
+    alert.realertAt = this.clock.now();
+    alert.realertReason = reason;
+    alert.realertCount = (alert.realertCount ?? 0) + 1;
+    this.watchArrival(alert);
+    alert.arriveBy = undefined; // already overdue; the timer only repeats the alert
+    for (const role of ["family_caregiver", "dispatcher"] as const) {
+      if (!alert.notified.includes(role)) alert.notified.push(role);
+      this.notifier.notify(role, alert.patientId, { type: "alert_realerted", at: alert.realertAt, patientId: alert.patientId, alert });
+    }
+    this.repo.saveAlert(alert);
+    this.audit("system", `realert_${reason}`, alert.id);
+    this.emit("alert_realerted", alert.patientId, alert);
+  }
+
   private clearEscalation(alertId: string): void {
     const cancel = this.escalations.get(alertId);
     if (cancel) {
@@ -151,6 +204,8 @@ export class AlertService {
     alert.outcome = "false_alarm";
     alert.resolvedAt = this.clock.now();
     alert.escalatesAt = undefined;
+    alert.realertAt = undefined;
+    this.clearArrival(alert);
     this.clearEscalation(alert.id);
     this.repo.saveAlert(alert);
     this.audit("system", "cancel_alert", alert.id);
@@ -161,12 +216,20 @@ export class AlertService {
   /**
    * The first person to acknowledge is kept. A late "on my way" never reopens a
    * closed alert and never moves a dispatched one back to acknowledged.
+   * After a re-alert, anyone may answer again: the name changes, the first
+   * answer time stays.
    */
   acknowledge(alertId: string, userId: string): Alert {
     const alert = this.require(alertId);
-    if (isClosed(alert) || alert.acknowledgedAt != null) return alert;
+    if (isClosed(alert) || (alert.acknowledgedAt != null && alert.realertAt == null)) return alert;
     if (alert.status !== "dispatched") alert.status = "acknowledged";
-    alert.acknowledgedAt = this.clock.now();
+    if (alert.acknowledgedAt != null) alert.renewedAt = this.clock.now();
+    alert.acknowledgedAt ??= this.clock.now();
+    alert.realertAt = undefined;
+    alert.realertReason = undefined;
+    alert.arrivedAt = undefined;
+    alert.arrivedByUserId = undefined;
+    this.watchArrival(alert);
     alert.acknowledgedByUserId = userId;
     alert.escalatesAt = undefined;
     this.clearEscalation(alert.id);
@@ -176,11 +239,38 @@ export class AlertService {
     return alert;
   }
 
+  /** Somebody is with the patient. Stops the reminders; does not close the call. */
+  arrive(alertId: string, userId: string): Alert {
+    const alert = this.require(alertId);
+    if (isClosed(alert) || (alert.arrivedAt != null && alert.realertAt == null)) return alert;
+    const now = this.clock.now();
+    if (alert.acknowledgedAt == null) {
+      if (alert.status !== "dispatched") alert.status = "acknowledged";
+      alert.acknowledgedAt = now;
+      alert.acknowledgedByUserId = userId;
+    }
+    alert.arrivedAt = now;
+    alert.arrivedByUserId = userId;
+    alert.realertAt = undefined;
+    alert.realertReason = undefined;
+    alert.escalatesAt = undefined;
+    this.clearEscalation(alert.id);
+    this.clearArrival(alert);
+    this.repo.saveAlert(alert);
+    this.audit(userId, "arrive_alert", alert.id);
+    this.emit("alert_arrived", alert.patientId, alert);
+    return alert;
+  }
+
   dispatch(alertId: string, userId: string): Alert {
     const alert = this.require(alertId);
     if (isClosed(alert) || alert.dispatchedAt != null) return alert;
     alert.status = "dispatched";
     alert.dispatchedAt = this.clock.now();
+    // The hospital has decided; a new call from the patient still alerts again.
+    alert.realertAt = undefined;
+    alert.realertReason = undefined;
+    this.clearArrival(alert);
     this.repo.saveAlert(alert);
     this.audit(userId, "dispatch_alert", alert.id);
     this.emit("alert_dispatched", alert.patientId, alert);
@@ -194,6 +284,8 @@ export class AlertService {
     alert.outcome = outcome;
     alert.resolvedAt = this.clock.now();
     alert.escalatesAt = undefined;
+    alert.realertAt = undefined;
+    this.clearArrival(alert);
     this.clearEscalation(alert.id);
     this.repo.saveAlert(alert);
     this.audit(userId, "resolve_alert", alert.id);
@@ -202,11 +294,13 @@ export class AlertService {
   }
 
   /** The patient picked what they need for their open call. Null when no call is open. */
-  setNeed(patientId: string, need: NeedId): Alert | null {
+  setNeed(patientId: string, need: NeedId, detail?: NeedDetailId): Alert | null {
     const alert = this.repo.getOpenAlertForPatient(patientId);
     if (!alert) return null;
     alert.need = need;
+    alert.needDetail = detail;
     alert.needAt = this.clock.now();
+    if (isDangerNeed(alert) && alert.arriveBy != null && alert.arriveBy > this.clock.now() + this.config.dangerArrivalMs) this.watchArrival(alert);
     this.repo.saveAlert(alert);
     this.audit("system", "set_need", alert.id);
     this.emit("alert_updated", patientId, alert);
