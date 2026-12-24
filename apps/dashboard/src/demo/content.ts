@@ -73,3 +73,29 @@ export const WORDS: [vi: string, en: string][] = [
   ["Tải lại", "Refresh"],
   ["Thoát", "Sign out"],
 ];
+
+export const FLOW_NOTES: [title: string, body: string][] = [
+  ["Register or sign in", "The caregiver uses a phone number and a password. A session lasts 12 hours."],
+  ["Add patient", "The app suggests a bite pattern that suits the patient's profile."],
+  ["Pairing code", "Six digits that work once, within 10 minutes. The patient's phone then stays linked for 90 days."],
+  ["Bite the pattern", "For example two firm bites, or bite, pause, bite. In this demo the red button stands in for the sensor."],
+  ["Pattern detected", "The detector compares the jaw signal with the patient's own pattern."],
+  ["Alert created", "If the patient calls again, the count goes up on the same alert."],
+  ["Cancel within 10 s", "The alert closes as a false alarm."],
+  ["Notify caregiver", "The caregiver is told first. For a high-dependency patient, the hospital is told at the same moment."],
+  ["Escalate after 60 s", "For everyone else, the hospital is told if nobody has answered after a minute."],
+  ["On my way, or accept", "Either answer stops the timer, and the patient sees who is responding."],
+  ["Dispatch a team", "Staff record that a team was sent. PEEP does not call an ambulance by itself."],
+  ["Close with an outcome", "Staff choose real emergency, false alarm or test."],
+];
+
+export const SYSTEM_NOTES: [title: string, body: string][] = [
+  ["Hospital dashboard", "For dispatchers, nurses and doctors. It opens a live connection after sign-in."],
+  ["Patient and caregiver app", "One app with two roles. It checks for changes every 3 seconds."],
+  ["REST API", "Checks each user's role and limits repeated sign-in and pairing attempts."],
+  ["Alert service", "Creates, escalates and closes alerts, and keeps the 10-second and 60-second timers."],
+  ["Socket hub", "Sends every alert change to all signed-in dashboards."],
+  ["Notifier", "Writes to a log in this version. Phone push with SMS as a fallback is planned."],
+  ["Data store", "Kept in memory. The Postgres schema is written but not connected yet."],
+  ["@peep/core", "The bite detector, the gesture patterns and the recommender that picks one for each patient."],
+];

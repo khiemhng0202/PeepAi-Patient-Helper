@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { API_URL } from "../api.ts";
 import { Icon, Logo } from "../ui.tsx";
-import { CHAPTERS, MORE, SCREEN_NAME, STEPS, WORDS, type Screen } from "./content.ts";
+import { CHAPTERS, FLOW_NOTES, MORE, SCREEN_NAME, STEPS, SYSTEM_NOTES, WORDS, type Screen } from "./content.ts";
+import { CallFlow, SystemMap } from "./Diagrams.tsx";
 
 // The judge page: both apps running live side by side, with a guide that follows
 // along. The apps are same-origin iframes, so progress is read from their text.
@@ -148,6 +149,11 @@ export function DemoPage() {
               <Logo bare className="h-8 w-8" />
               PEEP AI
             </span>
+            <nav aria-label="On this page" className="mr-auto ml-4 hidden gap-x-6 text-base font-medium md:flex">
+              {[["#video", "Video"], ["#more", "More to try"], ["#words", "Dashboard in English"], ["#how", "How it works"]].map(([href, text]) => (
+                <a key={href} href={href} className="focus-ring-light inline-flex min-h-11 items-center rounded text-white/85 hover:text-white hover:underline hover:underline-offset-4">{text}</a>
+              ))}
+            </nav>
             <div className="flex items-center gap-x-5">
               {done.some(Boolean) && (
                 <button type="button" onClick={restart} className="focus-ring-light inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold underline decoration-white/40 underline-offset-4 hover:decoration-white">
@@ -207,7 +213,7 @@ export function DemoPage() {
         <Walkthrough />
 
         <section aria-labelledby="more" className="border-t border-border py-12 lg:py-16">
-          <h2 id="more" className="text-3xl font-bold tracking-[-0.01em]">More to try</h2>
+          <h2 id="more" className="scroll-mt-6 text-3xl font-bold tracking-[-0.01em]">More to try</h2>
           <div className="mt-8 grid gap-x-12 gap-y-10 lg:grid-cols-3">
             {MORE.map((m) => (
               <div key={m.title}>
@@ -223,7 +229,7 @@ export function DemoPage() {
         </section>
 
         <section aria-labelledby="words" className="border-t border-border py-12 lg:py-16">
-          <h2 id="words" className="text-3xl font-bold tracking-[-0.01em]">The dashboard in English</h2>
+          <h2 id="words" className="scroll-mt-6 text-3xl font-bold tracking-[-0.01em]">The dashboard in English</h2>
           <p className="mt-2 max-w-[62ch] text-mutedfg">The hospital dashboard is in Vietnamese. These are the words you will see on it.</p>
           <dl className="mt-6 grid gap-x-12 sm:grid-cols-2 lg:grid-cols-3">
             {WORDS.map(([vi, en]) => (
@@ -233,6 +239,17 @@ export function DemoPage() {
               </div>
             ))}
           </dl>
+        </section>
+
+        <section aria-labelledby="how" className="border-t border-border py-12 lg:py-16">
+          <h2 id="how" className="scroll-mt-6 text-3xl font-bold tracking-[-0.01em]">How it works</h2>
+          <p className="mt-2 max-w-[62ch] text-mutedfg">Dashed boxes are temporary stand-ins in this prototype.<span className="lg:hidden"> Swipe a diagram sideways to see all of it.</span></p>
+          <h3 className="mt-8 text-xl font-bold">One call, from pairing to response</h3>
+          <CallFlow />
+          <Notes title="Notes on each step" items={FLOW_NOTES} />
+          <h3 className="mt-12 text-xl font-bold">The parts of the system</h3>
+          <SystemMap />
+          <Notes title="Notes on each part" items={SYSTEM_NOTES} />
         </section>
       </main>
 
@@ -247,6 +264,25 @@ export function DemoPage() {
         </div>
       </footer>
     </div>
+  );
+}
+
+function Notes({ title, items }: { title: string; items: [string, string][] }) {
+  return (
+    <details className="group mt-3">
+      <summary className="focus-ring inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg font-semibold text-accent [&::-webkit-details-marker]:hidden">
+        <Icon name="chevron" className="h-4 w-4 transition-transform duration-150 group-open:rotate-90" />
+        {title}
+      </summary>
+      <dl className="mt-3 grid gap-x-12 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map(([name, body]) => (
+          <div key={name}>
+            <dt className="font-semibold">{name}</dt>
+            <dd className="mt-0.5 text-mutedfg">{body}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -412,7 +448,7 @@ function Walkthrough() {
 
   return (
     <section aria-labelledby="video" className="py-12 lg:py-16">
-      <h2 id="video" className="text-3xl font-bold tracking-[-0.01em]">Watch the full walkthrough</h2>
+      <h2 id="video" className="scroll-mt-6 text-3xl font-bold tracking-[-0.01em]">Watch the full walkthrough</h2>
       <p className="mt-2 max-w-[62ch] text-mutedfg">A two-minute tour of the whole product. Pick a part to jump to it.</p>
       <div className="mt-6 grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
         <video
