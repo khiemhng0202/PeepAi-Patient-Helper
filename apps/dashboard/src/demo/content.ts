@@ -99,3 +99,76 @@ export const SYSTEM_NOTES: [title: string, body: string][] = [
   ["Data store", "Kept in memory. The Postgres schema is written but not connected yet."],
   ["@peep/core", "The bite detector, the gesture patterns and the recommender that picks one for each patient."],
 ];
+
+type Area = [left: number, top: number, width: number, height: number]; // percent of the picture
+
+export interface TourScreen {
+  src: string;
+  alt: string;
+  caption: string;
+  ring?: { at: Area; label?: string; round?: boolean };
+  small?: { src: string; w: number; h: number; ring: Area }; // a closer crop for phones
+  wide?: boolean;
+  extra?: boolean; // left out on phones, where only one screen fits
+}
+
+const shot = (name: string) => `/media/tour/${name}.webp`;
+
+export const TOUR: { title: string; body: string; screens: TourScreen[] }[] = [
+  {
+    title: "Create a caregiver account",
+    body: "A family member opens the app, picks English or Vietnamese, and registers with a phone number.",
+    screens: [{ src: shot("register"), caption: "Caregiver's phone", alt: "The Register form with a name, phone number and password filled in.", ring: { at: [4.1, 65.4, 91.8, 7.8] } }],
+  },
+  {
+    title: "Add the patient",
+    body: "Three short forms ask who they are, where they are and how their jaw moves. The app then suggests a bite pattern to suit them.",
+    screens: [
+      { src: shot("add"), caption: "Caregiver's phone", extra: true, alt: "The last form, asking about involuntary jaw movement and conditions." },
+      { src: shot("code"), caption: "The suggested pattern", alt: "Mrs. Hoa's page. The suggested pattern is Bite twice, pending a doctor or nurse.", ring: { at: [4.1, 17.9, 91.8, 25] } },
+    ],
+  },
+  {
+    title: "Link the patient's phone",
+    body: "The caregiver's app shows a 6-digit code. Type it in once on the patient's phone and it stays linked for 90 days.",
+    screens: [
+      { src: shot("code"), caption: "Caregiver's phone", extra: true, alt: "Mrs. Hoa's page with a 6-digit pairing code.", ring: { at: [4.1, 45.2, 91.8, 21.6] } },
+      { src: shot("pair"), caption: "Patient's phone", alt: "The same 6-digit code typed in on the patient's phone.", ring: { at: [4.1, 32.3, 91.8, 9.4] } },
+    ],
+  },
+  {
+    title: "Call for help",
+    body: "The patient bites the pattern or presses the red button. A wrong call can be cancelled within 10 seconds.",
+    screens: [
+      { src: shot("call"), caption: "Patient's phone", alt: "The patient's screen with a large red Call for help button.", ring: { at: [19.2, 25.1, 61.5, 33.3], round: true } },
+      { src: shot("sent"), caption: "After the call", extra: true, alt: "The screen says SENT and offers a cancel button for 10 seconds. The jaw signal shows two bites." },
+    ],
+  },
+  {
+    title: "Answer the alert",
+    body: "The caregiver taps On my way, and the patient's screen shows who is coming.",
+    screens: [
+      { src: shot("answer"), caption: "Caregiver's phone", alt: "An open alert for Mrs. Hoa with an On my way button. The hospital will be alerted in 58 seconds.", ring: { at: [8.7, 52.2, 82.6, 8.3] } },
+      { src: shot("coming"), caption: "Patient's phone", extra: true, alt: "The patient's screen says Linh is on the way." },
+    ],
+  },
+  {
+    title: "If nobody answers, the hospital steps in",
+    body: "After one minute the alert turns red on the hospital dashboard. Staff accept it, can record an ambulance, and close it with an outcome. High-dependency patients reach the hospital at once.",
+    screens: [
+      {
+        src: shot("hospital"),
+        caption: "Hospital dashboard",
+        wide: true,
+        alt: "The hospital dashboard with an urgent alert for Mrs. Hoa that has waited 1 minute 3 seconds.",
+        ring: { at: [68.4, 39.7, 29.9, 7.5], label: "Accept the alert" },
+        small: { src: shot("hospital-small"), w: 800, h: 730, ring: [5.2, 63.8, 89.7, 15.4] },
+      },
+    ],
+  },
+  {
+    title: "Ask SmartBot",
+    body: "Patients and caregivers can tap a question at any time and get a ready answer, such as who is coming.",
+    screens: [{ src: shot("smartbot"), caption: "Patient's phone", alt: "SmartBot answers the question Who is coming to help me? with Linh is on the way.", ring: { at: [4.1, 49.7, 69.5, 6.3] } }],
+  },
+];
