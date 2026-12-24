@@ -163,19 +163,15 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
 
   useEffect(() => {
     void refetch();
-    let dropped = false;
     const socket = io(API_URL, { transports: ["websocket", "polling"], auth: { token } });
     socket.on("connect", () => {
       setConn("online");
-      // Events sent while the socket was down are gone, so the list on screen
-      // may be wrong. Never show "online" over it without asking again.
-      if (dropped) void refetch();
-      dropped = false;
+      // Events sent while the socket was down, or before it first opened, are
+      // gone, so the list on screen may be wrong. Never show "online" over it
+      // without asking again.
+      void refetch();
     });
-    const onDrop = () => {
-      dropped = true;
-      setConn("offline");
-    };
+    const onDrop = () => setConn("offline");
     socket.on("disconnect", onDrop);
     socket.on("connect_error", onDrop);
     socket.on("alert", (e: BoardEvent) => {
