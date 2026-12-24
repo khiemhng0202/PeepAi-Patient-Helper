@@ -3,6 +3,7 @@ import { API_URL } from "../api.ts";
 import { Icon, Logo } from "../ui.tsx";
 import { CHAPTERS, FLOW_NOTES, MORE, SCREEN_NAME, STEPS, SYSTEM_NOTES, WORDS, type Screen } from "./content.ts";
 import { CallFlow, SystemMap } from "./Diagrams.tsx";
+import { Tour, useTour } from "./Tour.tsx";
 
 // The judge page: both apps running live side by side, with a guide that follows
 // along. The apps are same-origin iframes, so progress is read from their text.
@@ -101,6 +102,7 @@ function useStage(ref: RefObject<HTMLDivElement>) {
 
 export function DemoPage() {
   const server = useServer();
+  const tour = useTour();
   const phone = useRef<HTMLIFrameElement>(null);
   const hospital = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -134,6 +136,7 @@ export function DemoPage() {
       frame={kind === "phone" ? phone : hospital}
       run={run}
       server={server}
+      onTour={tour.show}
       scale={wide ? scale[kind] : null}
       hidden={!wide && tab !== kind}
       active={!finished && server === "ready" && STEPS[current]!.screen === kind}
@@ -165,7 +168,7 @@ export function DemoPage() {
             </div>
           </header>
 
-          <div className="grid gap-x-12 gap-y-3 pb-4 pt-2 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-end">
+          <div className="grid gap-x-12 gap-y-3 pb-4 pt-2 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-end xl:grid-cols-[auto_minmax(0,1fr)_auto]">
             <h1 className="text-[1.65rem] font-bold leading-[1.15] tracking-[-0.02em] sm:text-[2.6rem]">
               Call for help on the phone.
               <br />
@@ -175,6 +178,14 @@ export function DemoPage() {
               PEEP AI is for patients who cannot speak or use their hands. They bite a set pattern, and a jaw sensor sends the alert. Both apps below are live,
               so you can play the patient and the hospital at once.
             </p>
+            <button
+              type="button"
+              onClick={tour.show}
+              className="focus-ring-light mt-1 inline-flex min-h-12 items-center justify-center gap-2.5 justify-self-start rounded-lg bg-white px-5 text-base font-semibold text-accent hover:bg-[#e4f2f1] lg:col-start-2 xl:col-start-3 xl:mb-1"
+            >
+              <TourIcon />
+              Take the quick tour
+            </button>
           </div>
 
           <Guide done={done} current={finished ? -1 : current} shown={shown} wide={wide} onPick={(i) => { setPicked(i); setTab(STEPS[i]!.screen); }} />
@@ -199,7 +210,7 @@ export function DemoPage() {
             ))}
           </div>
 
-          <div ref={stage} className="lg:flex lg:justify-center" style={{ gap: GAP }}>
+          <div ref={stage} id="live" className="scroll-mt-4 lg:flex lg:justify-center" style={{ gap: GAP }}>
             {screen("phone")}
             {screen("hospital")}
           </div>
@@ -252,6 +263,16 @@ export function DemoPage() {
           <Notes title="Notes on each part" items={SYSTEM_NOTES} />
         </section>
       </main>
+
+      <Tour
+        open={tour.open}
+        onClose={tour.close}
+        onTry={() => {
+          tour.close();
+          setTab("phone");
+          document.getElementById(wide ? "steps" : "live")?.scrollIntoView({ block: "start" });
+        }}
+      />
 
       <footer className="bg-accent text-white">
         <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-x-10 gap-y-4 px-4 py-8 sm:px-8">
@@ -311,7 +332,7 @@ function ServerStatus({ state }: { state: Server }) {
 /** Five steps along one bite signal. Each finished step becomes a full spike, as in the video. */
 function Guide({ done, current, shown, wide, onPick }: { done: boolean[]; current: number; shown: number; wide: boolean; onPick: (i: number) => void }) {
   return (
-    <ol className="grid grid-cols-5" aria-label="How to try the demo">
+    <ol id="steps" className="grid scroll-mt-4 grid-cols-5" aria-label="How to try the demo">
       {STEPS.map((s, i) => {
         const state = done[i] ? "done" : i === current ? "current" : "todo";
         const ink = state === "done" ? "text-care" : state === "current" ? "text-warm" : "text-white/45";
@@ -353,6 +374,14 @@ function Guide({ done, current, shown, wide, onPick }: { done: boolean[]; curren
   );
 }
 
+function TourIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M7 5h10a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 17 19H7a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 7 5ZM2 8v8M22 8v8M10.5 9.5v5l4-2.5Z" />
+    </svg>
+  );
+}
+
 function ScreenIcon({ kind }: { kind: Screen }) {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -367,6 +396,7 @@ function AppScreen({
   frame,
   run,
   server,
+  onTour,
   scale,
   hidden,
   active,
@@ -375,6 +405,7 @@ function AppScreen({
   frame: RefObject<HTMLIFrameElement>;
   run: number;
   server: Server;
+  onTour: () => void;
   scale: number | null;
   hidden: boolean;
   active: boolean;
@@ -409,7 +440,7 @@ function AppScreen({
           {server === "ready" ? (
             <iframe key={run} ref={frame} src={SRC[kind]} title={SCREEN_NAME[kind]} className="block border-0 bg-[#cfefe6]" style={inner} />
           ) : (
-            <Waiting slow={server === "slow"} />
+            <Waiting slow={server === "slow"} onTour={kind === "phone" ? onTour : undefined} />
           )}
         </div>
       </div>
@@ -417,7 +448,7 @@ function AppScreen({
   );
 }
 
-function Waiting({ slow }: { slow: boolean }) {
+function Waiting({ slow, onTour }: { slow: boolean; onTour?: () => void }) {
   return (
     <div className="grid h-full place-content-center gap-3 bg-accenth p-6 text-center">
       <Icon name="spinner" className="mx-auto h-7 w-7 animate-spin text-care" />
@@ -425,6 +456,11 @@ function Waiting({ slow }: { slow: boolean }) {
       <p className="mx-auto max-w-[28ch] text-base text-white/80">
         {slow ? "Still trying. You can watch the video below while you wait." : "It sleeps when nobody is here and takes about 30 seconds to wake."}
       </p>
+      {onTour && (
+        <button type="button" onClick={onTour} className="focus-ring-light mx-auto min-h-11 rounded-lg border border-white/50 px-4 text-base font-semibold hover:bg-white/10">
+          Take the tour meanwhile
+        </button>
+      )}
     </div>
   );
 }
