@@ -153,9 +153,9 @@ Three pieces, three hosts.
 - Required env var: `JWT_SECRET` (Render can generate one). `PORT` is set automatically.
 - Health check endpoint: `GET /health`.
 
-### Dashboard → Vercel
+### Dashboard and patient app → Vercel
 
-`vercel.json` at the repo root builds only the dashboard and outputs `apps/dashboard/dist`.
+`vercel.json` at the repo root runs `pnpm build:site`, which builds the dashboard into `apps/dashboard/dist` and the patient and caregiver app (web export, demo login on) into `apps/dashboard/dist/app`. One site serves both: the dashboard at `/` and the app at `/app`.
 
 - Vercel → **Add New → Project** → import this repo.
 - Required env var: `VITE_API_URL` = your Render backend URL.

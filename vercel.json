@@ -1,8 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm --filter @peep/dashboard build",
+  "buildCommand": "pnpm build:site",
   "outputDirectory": "apps/dashboard/dist",
   "installCommand": "pnpm install --frozen-lockfile",
   "framework": null,
-  "rewrites": [{ "source": "/((?!assets/).*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/app", "destination": "/app/index.html" },
+    { "source": "/((?!assets/|app/).*)", "destination": "/index.html" }
+  ]
 }
