@@ -6,6 +6,7 @@
   "framework": null,
   "rewrites": [
     { "source": "/app", "destination": "/app/index.html" },
-    { "source": "/((?!assets/|app/).*)", "destination": "/index.html" }
+    { "source": "/demo", "destination": "/demo/index.html" },
+    { "source": "/((?!assets/|app/|media/).*)", "destination": "/index.html" }
   ]
 }

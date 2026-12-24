@@ -155,7 +155,7 @@ Three pieces, three hosts.
 
 ### Dashboard and patient app → Vercel
 
-`vercel.json` at the repo root runs `pnpm build:site`, which builds the dashboard into `apps/dashboard/dist` and the patient and caregiver app (web export, demo login on) into `apps/dashboard/dist/app`. One site serves both: the dashboard at `/` and the app at `/app`.
+`vercel.json` at the repo root runs `pnpm build:site`, which builds the dashboard into `apps/dashboard/dist` and the patient and caregiver app (web export, demo login on) into `apps/dashboard/dist/app`. One site serves three pages: the dashboard at `/`, the app at `/app`, and a guided demo for judges at `/demo` that runs both side by side (`apps/dashboard/src/demo`).
 
 - Vercel → **Add New → Project** → import this repo.
 - Required env var: `VITE_API_URL` = your Render backend URL.

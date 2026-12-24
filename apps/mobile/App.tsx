@@ -15,9 +15,11 @@ import { Button, Icon, Logo, type IconName } from "./src/ui";
 
 type Role = "patient" | "caregiver";
 const demo = process.env.EXPO_PUBLIC_DEMO === "1";
+// On web, ?lang=en opens the app in English (the judge page uses it).
+const startLang: Lang = Platform.OS === "web" && new URLSearchParams(window.location.search).get("lang") === "en" ? "en" : "vi";
 
 export function App() {
-  const [lang, setLang] = useState<Lang>("vi");
+  const [lang, setLang] = useState<Lang>(startLang);
   const [loading, setLoading] = useState(true);
   const [role, setRole] = useState<Role | null>(null);
   const [session, setSession] = useState<Session | null>(null);
