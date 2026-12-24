@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8ed368e2-7b46-49ef-9076-4e786c51bd89",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/architecture-0G4dXt/candidate.json",
+  "output": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/architecture-0G4dXt/peepai-architecture.html",
+  "specification": {
+    "sha256": "b4d3c3df200b22f06c79fa767fbea9643ba681473d7ae266da56a0868158a2dc",
+    "bytes": 6729
+  },
+  "artifact": {
+    "sha256": "086caf105de749534d59a2d2532f00e65f248d9085b4ba356cf21f2149470a1d",
+    "bytes": 1231221
+  }
+}

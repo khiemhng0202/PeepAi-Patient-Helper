@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8954846d-3edd-4995-80a6-9ec6eabe5d60",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/candidate.json",
+  "output": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/peepai-workflow.html",
+  "specification": {
+    "sha256": "bce5f97cbe981673b0303aacc9bd617e707920596796bf0f4eb20ca3338b7a96",
+    "bytes": 8948
+  },
+  "artifact": {
+    "sha256": "b630689bcf53afcb72203320a614645318bf508a882cad1c0f02bd3ab94b0a39",
+    "bytes": 1233895
+  }
+}

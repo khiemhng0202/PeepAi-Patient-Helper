@@ -1,0 +1,210 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "PeepAI — Patient Help Call Workflow",
+    "locale": "en",
+    "output": ".archify/workflow-F7YpyT/peepai-workflow.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/khiemhng0202/PeepAi-Patient-Helper",
+      "link_mode": "local-only",
+      "revision": "2269574287c23ec7d00bda3eeb44266b9406f9e2"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "lanes": [
+    { "id": "ln_patient",   "label": "Patient (Mobile)" },
+    { "id": "ln_caregiver", "label": "Family Caregiver (Mobile)" },
+    { "id": "ln_backend",   "label": "Backend / AlertService" },
+    { "id": "ln_staff",     "label": "Hospital Staff (Dashboard)" },
+    { "id": "ln_ex",        "label": "Cancelled", "variant": "exception" }
+  ],
+  "phases": [
+    {
+      "id": "ph_setup",
+      "label": "Account setup & pairing",
+      "nodeIds": ["register_node", "add_patient", "gen_code", "enter_code", "auth_node"]
+    },
+    {
+      "id": "ph_alert",
+      "label": "Help call",
+      "nodeIds": ["jaw_gesture", "detect_node", "alert_created", "retract_win", "cancel_node", "deliver_node"]
+    },
+    {
+      "id": "ph_resolution",
+      "label": "Response",
+      "nodeIds": ["escalation_node", "ack_node", "dispatch_node", "resolve_node"]
+    }
+  ],
+  "mainPath": [
+    "register_node", "add_patient", "gen_code", "enter_code", "auth_node",
+    "jaw_gesture", "detect_node", "alert_created", "deliver_node",
+    "ack_node", "dispatch_node", "resolve_node"
+  ],
+  "nodes": [
+    {
+      "id": "register_node",
+      "lane": "ln_caregiver",
+      "type": "security",
+      "label": "Register / Login",
+      "icon": "key",
+      "detail": "Caregiver registers with phone + password via POST /auth/register, or logs in via POST /auth/login. Returns a 12-hour JWT.",
+      "sources": [{ "path": "apps/backend/src/server.ts", "line": 166 }]
+    },
+    {
+      "id": "add_patient",
+      "lane": "ln_caregiver",
+      "type": "backend",
+      "label": "Add Patient",
+      "detail": "POST /caregiver/patients. The recommender picks helpPatternId and cancelPatternId from the patient profile.",
+      "sources": [{ "path": "apps/backend/src/server.ts", "line": 236 }]
+    },
+    {
+      "id": "gen_code",
+      "lane": "ln_caregiver",
+      "type": "backend",
+      "label": "Generate Pair Code",
+      "detail": "POST /caregiver/patients/:id/pair-code. Returns a 6-digit code valid for 10 minutes.",
+      "sources": [{ "path": "apps/backend/src/server.ts", "line": 243 }]
+    },
+    {
+      "id": "enter_code",
+      "lane": "ln_patient",
+      "type": "frontend",
+      "label": "Enter Pair Code",
+      "detail": "Patient types the 6-digit code in the PatientPair screen on the mobile app.",
+      "sources": [{ "path": "apps/mobile/src/PatientPair.tsx", "line": 1 }]
+    },
+    {
+      "id": "auth_node",
+      "lane": "ln_backend",
+      "type": "security",
+      "label": "Validate Code",
+      "detail": "POST /auth/pair. Code is validated against stored TTL. On success a user record is created and linked to the patient, and a 90-day JWT is returned.",
+      "sources": [{ "path": "apps/backend/src/server.ts", "line": 182 }]
+    },
+    {
+      "id": "jaw_gesture",
+      "lane": "ln_patient",
+      "type": "external",
+      "label": "Jaw Bite Gesture",
+      "icon": "person",
+      "detail": "Patient performs the assigned bite pattern (e.g. bite-pause-bite) detected by the jaw sensor.",
+      "sources": [{ "path": "packages/core/src/sensor.ts", "line": 1 }]
+    },
+    {
+      "id": "detect_node",
+      "lane": "ln_patient",
+      "type": "frontend",
+      "label": "Pattern Detected",
+      "detail": "Mobile calls POST /patients/:id/simulate (or /help). The core detector checks samples against helpPatternId.",
+      "sources": [
+        { "path": "apps/mobile/src/api.ts", "line": 163 },
+        { "path": "apps/backend/src/server.ts", "line": 260 }
+      ]
+    },
+    {
+      "id": "alert_created",
+      "lane": "ln_backend",
+      "type": "backend",
+      "label": "Alert Created",
+      "detail": "AlertService.onHelpDetected. Coalesces repeated calls (repeatCount++). Starts the 10-second retract window.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 62 }]
+    },
+    {
+      "id": "retract_win",
+      "lane": "ln_patient",
+      "type": "frontend",
+      "label": "10s Cancel Window",
+      "detail": "Within 10 seconds the patient can perform the cancel gesture to retract the alert (outcome: false_alarm).",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 141 }]
+    },
+    {
+      "id": "cancel_node",
+      "lane": "ln_ex",
+      "type": "security",
+      "label": "Alert Retracted",
+      "icon": "stop",
+      "detail": "POST /patients/:id/cancel. Alert status set to cancelled; no notification is sent.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 148 }]
+    },
+    {
+      "id": "deliver_node",
+      "lane": "ln_backend",
+      "type": "messagebus",
+      "label": "Notify Caregiver",
+      "detail": "AlertService.deliver notifies family_caregiver. High-dep patients also notify dispatcher immediately. Standard patients start the 60s escalation timer.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 86 }]
+    },
+    {
+      "id": "escalation_node",
+      "lane": "ln_backend",
+      "type": "backend",
+      "label": "Escalate (60s)",
+      "detail": "scheduler.after(60s). If still open, dispatcher is notified. Cancelled on ack or resolve.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 115 }]
+    },
+    {
+      "id": "ack_node",
+      "lane": "ln_caregiver",
+      "type": "security",
+      "label": "Acknowledge",
+      "icon": "bell",
+      "detail": "POST /alerts/:id/ack. Clears the escalation timer. Alert status set to acknowledged.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 156 }]
+    },
+    {
+      "id": "dispatch_node",
+      "lane": "ln_staff",
+      "type": "backend",
+      "label": "Dispatch Team",
+      "detail": "POST /alerts/:id/dispatch. Staff marks a physical response team as dispatched.",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 169 }]
+    },
+    {
+      "id": "resolve_node",
+      "lane": "ln_staff",
+      "type": "backend",
+      "label": "Resolve",
+      "icon": "success",
+      "detail": "POST /alerts/:id/resolve. Staff records the outcome (assisted, test, false_alarm, etc.).",
+      "sources": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 179 }]
+    }
+  ],
+  "edges": [
+    { "id": "e1",  "from": "register_node", "to": "add_patient",      "variant": "emphasis" },
+    { "id": "e2",  "from": "add_patient",   "to": "gen_code",          "variant": "emphasis" },
+    { "id": "e3",  "from": "gen_code",      "to": "enter_code",        "label": "share code", "variant": "emphasis" },
+    { "id": "e4",  "from": "enter_code",    "to": "auth_node",         "variant": "emphasis" },
+    { "id": "e5",  "from": "auth_node",     "to": "jaw_gesture",       "label": "paired", "variant": "emphasis" },
+    { "id": "e6",  "from": "jaw_gesture",   "to": "detect_node",       "variant": "emphasis" },
+    { "id": "e7",  "from": "detect_node",   "to": "alert_created",     "variant": "emphasis" },
+    { "id": "e8",  "from": "alert_created", "to": "retract_win",       "label": "opens window", "role": "branch" },
+    { "id": "e9",  "from": "retract_win",   "to": "cancel_node",       "label": "cancel gesture", "variant": "security", "role": "error" },
+    { "id": "e10", "from": "alert_created", "to": "deliver_node",      "variant": "emphasis" },
+    { "id": "e11", "from": "deliver_node",  "to": "escalation_node",   "label": "60s (standard)", "variant": "dashed", "role": "async" },
+    { "id": "e12", "from": "deliver_node",  "to": "ack_node",          "label": "caregiver sees alert", "variant": "emphasis" },
+    { "id": "e13", "from": "escalation_node", "to": "ack_node",        "label": "dispatcher notified", "variant": "security" },
+    { "id": "e14", "from": "ack_node",      "to": "dispatch_node",     "variant": "emphasis" },
+    { "id": "e15", "from": "dispatch_node", "to": "resolve_node",      "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "10-second retract window",
+      "items": [
+        "A newly created alert is provisional for 10 seconds.",
+        "The patient can make their cancel gesture in that window to retract it with no notification sent."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Escalation routing",
+      "items": [
+        "Standard patients: caregiver notified first; dispatcher added after 60 seconds if unacknowledged.",
+        "High-dependency patients: both caregiver and dispatcher notified immediately on creation."
+      ]
+    }
+  ]
+}

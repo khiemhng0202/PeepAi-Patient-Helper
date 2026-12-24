@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PeepAI Patient Helper — System Architecture",
+    "locale": "en",
+    "output": ".archify/architecture-0G4dXt/peepai-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/khiemhng0202/PeepAi-Patient-Helper",
+      "link_mode": "local-only",
+      "revision": "2269574287c23ec7d00bda3eeb44266b9406f9e2"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    {
+      "id": "mobile",
+      "type": "frontend",
+      "label": "Mobile App",
+      "sublabel": "Expo · React Native",
+      "icon": "mobile",
+      "detail": "Patient and family caregiver roles. Patient pairs via 6-digit code; caregiver polls /caregiver/alerts every 3s.",
+      "sources": [
+        { "path": "apps/mobile/App.tsx", "line": 19 },
+        { "path": "apps/mobile/src/CaregiverScreen.tsx", "line": 42 }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Hospital Dashboard",
+      "sublabel": "React · Vite (Vercel)",
+      "detail": "Dispatcher, nurse and doctor roles. Opens a Socket.IO connection on login for real-time alert events.",
+      "sources": [
+        { "path": "apps/dashboard/src/App.tsx", "line": 164 }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "REST API",
+      "sublabel": "Fastify (Render)",
+      "tag": "JWT auth",
+      "detail": "Registers and enforces roles: patient, family_caregiver, dispatcher, nurse, doctor. Rate-limits login and pair attempts.",
+      "sources": [
+        { "path": "apps/backend/src/server.ts", "line": 94 },
+        { "path": "apps/backend/src/server.ts", "line": 100 }
+      ]
+    },
+    {
+      "id": "alert_svc",
+      "type": "backend",
+      "label": "AlertService",
+      "sublabel": "Domain logic",
+      "detail": "Creates, escalates, acknowledges and resolves alerts. Manages the 10s retract window and 60s escalation timer per patient dependency level.",
+      "sources": [
+        { "path": "apps/backend/src/domain/alert-service.ts", "line": 27 },
+        { "path": "apps/backend/src/domain/alert-service.ts", "line": 62 }
+      ]
+    },
+    {
+      "id": "in_mem",
+      "type": "database",
+      "label": "In-Memory Store",
+      "sublabel": "Accounts · Patients · Alerts · Audit",
+      "tag": "lost on restart",
+      "detail": "In-process repository. Postgres schema documented in adapters/schema.ts (Drizzle) but not yet wired.",
+      "sources": [
+        { "path": "apps/backend/src/domain/ports.ts", "line": 15 }
+      ]
+    },
+    {
+      "id": "socket_hub",
+      "type": "messagebus",
+      "label": "Socket Hub",
+      "sublabel": "Socket.IO · WebSocket fan-out",
+      "detail": "Broadcasts AlertEvent to all connected dashboard clients on each state change.",
+      "sources": [
+        { "path": "apps/backend/src/adapters/socket-hub.ts", "line": 1 }
+      ]
+    },
+    {
+      "id": "notifier",
+      "type": "messagebus",
+      "label": "Notifier",
+      "sublabel": "LoggingNotifier (mock push/SMS)",
+      "detail": "v1 stub logs instead of sending. Intended path: Expo push to caregiver phone; SMS as fallback.",
+      "sources": [
+        { "path": "apps/backend/src/adapters/notify.ts", "line": 9 }
+      ]
+    },
+    {
+      "id": "core_pkg",
+      "type": "backend",
+      "label": "@peep/core",
+      "sublabel": "Sensor detect · gesture presets · recommender",
+      "icon": "brain",
+      "detail": "Detects bite patterns from sensor samples. Recommends helpPatternId and cancelPatternId per patient profile. Shared between backend and tests.",
+      "sources": [
+        { "path": "packages/core/src/index.ts", "line": 1 },
+        { "path": "packages/core/src/recommender.ts", "line": 1 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Client Apps",
+      "wraps": ["mobile", "dashboard"]
+    },
+    {
+      "kind": "region",
+      "label": "Backend Server (Render)",
+      "wraps": ["api", "alert_svc", "in_mem", "socket_hub", "notifier"]
+    },
+    {
+      "kind": "region",
+      "label": "Shared Package",
+      "wraps": ["core_pkg"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "mobile_api",
+      "from": "mobile",
+      "to": "api",
+      "label": "REST / JWT",
+      "variant": "emphasis",
+      "citations": [{ "path": "apps/mobile/src/api.ts", "line": 51 }]
+    },
+    {
+      "id": "dash_api",
+      "from": "dashboard",
+      "to": "api",
+      "label": "REST / JWT",
+      "variant": "emphasis",
+      "citations": [{ "path": "apps/dashboard/src/App.tsx", "line": 139 }]
+    },
+    {
+      "id": "socket_to_dash",
+      "from": "socket_hub",
+      "to": "dashboard",
+      "label": "alert events",
+      "variant": "dashed",
+      "citations": [{ "path": "apps/dashboard/src/App.tsx", "line": 180 }]
+    },
+    {
+      "id": "api_to_svc",
+      "from": "api",
+      "to": "alert_svc",
+      "label": "help · cancel · ack · resolve",
+      "citations": [{ "path": "apps/backend/src/server.ts", "line": 260 }]
+    },
+    {
+      "id": "api_to_repo",
+      "from": "api",
+      "to": "in_mem",
+      "label": "patients · accounts",
+      "citations": [{ "path": "apps/backend/src/server.ts", "line": 155 }]
+    },
+    {
+      "id": "api_to_core",
+      "from": "api",
+      "to": "core_pkg",
+      "label": "detect · recommend",
+      "citations": [{ "path": "apps/backend/src/server.ts", "line": 16 }]
+    },
+    {
+      "id": "svc_to_repo",
+      "from": "alert_svc",
+      "to": "in_mem",
+      "label": "alerts · audit",
+      "citations": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 95 }]
+    },
+    {
+      "id": "svc_to_hub",
+      "from": "alert_svc",
+      "to": "socket_hub",
+      "label": "broadcast AlertEvent",
+      "citations": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 48 }]
+    },
+    {
+      "id": "svc_to_notifier",
+      "from": "alert_svc",
+      "to": "notifier",
+      "label": "notify role",
+      "citations": [{ "path": "apps/backend/src/domain/alert-service.ts", "line": 101 }]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Auth model",
+      "items": [
+        "Caregivers register with phone + password and receive a 12-hour JWT.",
+        "Patients never log in — they enter a 6-digit code the caregiver generates, valid 10 minutes, and get a 90-day JWT."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Persistence caveat",
+      "items": [
+        "The in-memory store loses all data when the server restarts.",
+        "A Postgres schema (Drizzle) is documented in adapters/schema.ts and ready to wire, but the PgRepository is not yet connected."
+      ]
+    }
+  ]
+}

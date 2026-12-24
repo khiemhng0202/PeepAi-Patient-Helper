@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/candidate.json",
+    "sha256": "bce5f97cbe981673b0303aacc9bd617e707920596796bf0f4eb20ca3338b7a96",
+    "bytes": 8948
+  },
+  "artifact": {
+    "path": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/peepai-workflow.html",
+    "sha256": "b630689bcf53afcb72203320a614645318bf508a882cad1c0f02bd3ab94b0a39",
+    "bytes": 1233895
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/peepai-workflow.finalize.json",
+    "summaryReceipt": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/peepai-workflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/mac/Documents/GitHub/PeepAi-Patient-Helper/.archify/workflow-F7YpyT/peepai-workflow.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "2269574287c23ec7d00bda3eeb44266b9406f9e2",
+    "count": 16
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-24T03:17:14.846Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 6204,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}
