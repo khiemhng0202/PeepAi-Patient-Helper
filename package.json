@@ -10,6 +10,7 @@
   "scripts": {
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
+    "build:site": "pnpm --filter @peep/dashboard build && PEEP_WEB_BASE=/app EXPO_PUBLIC_DEMO=1 EXPO_PUBLIC_API_URL=$VITE_API_URL pnpm --filter @peep/mobile exec expo export --platform web --clear --output-dir ../dashboard/dist/app",
     "demo": "node --experimental-strip-types packages/core/scripts/demo.ts"
   },
   "devDependencies": {
