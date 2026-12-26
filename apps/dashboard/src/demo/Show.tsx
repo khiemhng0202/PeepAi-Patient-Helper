@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { PeepBox } from "../transport.ts";
 import { Button, Icon, Logo } from "../ui.tsx";
 import { SCENES, UI, textsFor, type Lang } from "./script.ts";
-import { Director, SEATS, StageClock, Stopped, createBox, setFrameClock, setFrameFocus, type Pointer, type Seat, type StageBox } from "./stage.ts";
+import { Director, SEATS, StageClock, Stopped, createBox, hideFrameScrollbars, setFrameClock, setFrameFocus, type Pointer, type Seat, type StageBox } from "./stage.ts";
 
 type Mode = "loading" | "playing" | "ended" | "yours" | "failed";
 
@@ -110,6 +110,7 @@ export default function Show({ onClose }: { onClose: () => void }) {
           const f = frames.current[seat]!;
           setFrameClock(f, time);
           setFrameFocus(f, false);
+          hideFrameScrollbars(f);
         }
         d.skipping = true;
         await d.tap("hospital", "Đăng nhập");
