@@ -1,28 +1,9 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import type {
-  Alert,
-  AlertOutcome,
-  CareCategory,
-  DependencyLevel,
-  Fatigue,
-  JawControl,
-  LocationType,
-  PatientProfile,
-  Role,
-  SensorHealth,
-} from "@peep/types";
-import {
-  defaultCalibration,
-  deriveConfig,
-  detect,
-  generateDeliberate,
-  generateScenario,
-  getPreset,
-  recommendPattern,
-  type ScenarioName,
-} from "@peep/core";
+import type { Alert, AlertOutcome, PatientProfile, Role, SensorHealth } from "@peep/types";
+import { deriveConfig, detect, generateDeliberate, generateScenario, getPreset, type ScenarioName } from "@peep/core";
 import type { AlertService } from "./domain/alert-service.ts";
+import { PAIR_CODE_TTL_MS, createPatient, patientSignal, type NewPatientBody } from "./domain/patients.ts";
 import type { Repository } from "./domain/ports.ts";
 import {
   MOCK_USERS,
@@ -42,53 +23,12 @@ export interface ServerDeps {
   secret: string;
 }
 
-const PAIR_CODE_TTL_MS = 10 * 60_000;
 const STAFF: Role[] = ["dispatcher", "nurse", "doctor"];
 
 function getUser(req: FastifyRequest, secret: string): AuthUser | null {
   const header = req.headers.authorization;
   if (!header || !header.startsWith("Bearer ")) return null;
   return verify(header.slice(7), secret);
-}
-
-interface NewPatientBody {
-  displayName?: string;
-  careCategory?: CareCategory;
-  dependencyLevel?: DependencyLevel;
-  locationType?: LocationType;
-  conditions?: string[];
-  involuntaryJawActivity?: boolean;
-  jawControl?: JawControl;
-  fatigue?: Fatigue;
-  location?: { ward?: string; room?: string; address?: string };
-  emergencyContacts?: { name: string; phone: string }[];
-}
-
-/** One place both /patients and /caregiver/patients build a patient and run the recommender. */
-function createPatient(repo: Repository, b: NewPatientBody, caregiverIds: string[]): PatientProfile {
-  const patient: PatientProfile = {
-    id: `p-${crypto.randomUUID().slice(0, 8)}`,
-    displayName: (b.displayName ?? "").trim(),
-    careCategory: b.careCategory ?? "rehab",
-    dependencyLevel: b.dependencyLevel ?? "standard",
-    locationType: b.locationType ?? "ward",
-    conditions: b.conditions ?? [],
-    involuntaryJawActivity: b.involuntaryJawActivity ?? false,
-    jawControl: b.jawControl ?? "normal",
-    fatigue: b.fatigue ?? "normal",
-    hospitalId: "h-1",
-    caregiverIds,
-    emergencyContacts: b.emergencyContacts ?? [],
-    location: b.location ?? {},
-    helpPatternId: "",
-    cancelPatternId: "",
-    calibration: defaultCalibration(),
-  };
-  const s = recommendPattern(patient);
-  patient.helpPatternId = s.helpPatternId;
-  patient.cancelPatternId = s.cancelPatternId;
-  repo.addPatient(patient);
-  return patient;
 }
 
 export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
@@ -291,24 +231,7 @@ export async function buildApp(deps: ServerDeps): Promise<FastifyInstance> {
     const patient = deps.repo.getPatient(r.id);
     if (!patient) return reply.code(404).send({ error: "unknown patient" });
     const { view } = (req.query ?? {}) as { view?: "live" | "pattern" };
-    const help = getPreset(patient.helpPatternId);
-    const calling = !!deps.repo.getOpenAlertForPatient(r.id);
-    const teaching = view === "pattern";
-    const samples = teaching || calling ? generateDeliberate(help) : generateScenario("idle", { durationMs: 6000 });
-    const cfg = deriveConfig(patient.calibration);
-    const res = detect(samples, cfg, help, getPreset(patient.cancelPatternId));
-    return {
-      patientId: r.id,
-      helpPatternId: patient.helpPatternId,
-      sampleRateHz: 100,
-      durationMs: samples.length ? samples[samples.length - 1]!.t : 0,
-      amplitudeThreshold: cfg.amplitudeThreshold,
-      releaseThreshold: cfg.releaseThreshold,
-      samples,
-      events: res.events,
-      help: res.help,
-      calling,
-    };
+    return patientSignal(patient, !!deps.repo.getOpenAlertForPatient(r.id), view);
   });
 
   app.post("/patients/:id/cancel", { preHandler: requireRole("patient", "dispatcher") }, async (req, reply) => {

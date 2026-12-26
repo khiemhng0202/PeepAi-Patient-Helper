@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { API_URL } from "../api.ts";
 import { Icon, Logo } from "../ui.tsx";
 import { CHAPTERS, FLOW_NOTES, MORE, SCREEN_NAME, STEPS, SYSTEM_NOTES, WORDS, type Screen } from "./content.ts";
 import { CallFlow, SystemMap } from "./Diagrams.tsx";
 import { Tour, useTour } from "./Tour.tsx";
+
+// Only loaded when opened: it carries a whole backend with it.
+const Show = lazy(() => import("./Show.tsx"));
 
 // The judge page: both apps running live side by side, with a guide that follows
 // along. The apps are same-origin iframes, so progress is read from their text.
@@ -12,6 +15,27 @@ const SRC: Record<Screen, string> = { phone: "/app?lang=en", hospital: "/" };
 const HOSPITAL = { w: 1200, h: 750, bezel: 8 };
 const PHONE = { w: 390, h: 800, bezel: 10 };
 const GAP = 32;
+
+/** The presentation has its own address, /play, for the QR code on the slides. */
+function useShow() {
+  const isPlay = () => /^\/play\/?$/.test(window.location.pathname);
+  const [open, setOpen] = useState(isPlay);
+  // Arriving straight at /play, the live apps behind the window wait until it closes.
+  const [waited, setWaited] = useState(() => !isPlay());
+  return {
+    open,
+    pageReady: waited,
+    show: () => {
+      history.replaceState(null, "", "/play");
+      setOpen(true);
+    },
+    close: () => {
+      if (isPlay()) history.replaceState(null, "", "/demo");
+      setOpen(false);
+      setWaited(true);
+    },
+  };
+}
 
 type Server = "starting" | "ready" | "slow";
 
@@ -101,8 +125,10 @@ function useStage(ref: RefObject<HTMLDivElement>) {
 }
 
 export function DemoPage() {
-  const server = useServer();
+  const awake = useServer();
   const tour = useTour();
+  const show = useShow();
+  const server: Server = show.pageReady ? awake : "starting";
   const phone = useRef<HTMLIFrameElement>(null);
   const hospital = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -178,14 +204,16 @@ export function DemoPage() {
               PEEP AI is for patients who cannot speak or use their hands. They bite a set pattern, and a jaw sensor sends the alert. Both apps below are live,
               so you can play the patient and the hospital at once.
             </p>
-            <button
-              type="button"
-              onClick={tour.show}
-              className="focus-ring-light mt-1 inline-flex min-h-12 items-center justify-center gap-2.5 justify-self-start rounded-lg bg-white px-5 text-base font-semibold text-accent hover:bg-[#e4f2f1] lg:col-start-2 xl:col-start-3 xl:mb-1"
-            >
-              <TourIcon />
-              Take the quick tour
-            </button>
+            <div className="mt-1 flex flex-wrap gap-2 lg:col-start-2 xl:col-start-3 xl:mb-1 xl:flex-col">
+              <button type="button" onClick={show.show} className="focus-ring-light inline-flex min-h-12 items-center justify-center gap-2.5 rounded-lg bg-white px-5 text-base font-semibold text-accent hover:bg-[#e4f2f1] xl:min-h-11">
+                <PlayIcon />
+                Watch it run
+              </button>
+              <button type="button" onClick={tour.show} className="focus-ring-light inline-flex min-h-12 items-center justify-center gap-2.5 rounded-lg border border-white/50 px-5 text-base font-semibold hover:bg-white/10 xl:min-h-11">
+                <TourIcon />
+                Take the quick tour
+              </button>
+            </div>
           </div>
 
           <Guide done={done} current={finished ? -1 : current} shown={shown} wide={wide} onPick={(i) => { setPicked(i); setTab(STEPS[i]!.screen); }} />
@@ -273,6 +301,12 @@ export function DemoPage() {
           document.getElementById(wide ? "steps" : "live")?.scrollIntoView({ block: "start" });
         }}
       />
+
+      {show.open && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#0b3a46]" />}>
+          <Show onClose={show.close} />
+        </Suspense>
+      )}
 
       <footer className="bg-accent text-white">
         <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-x-10 gap-y-4 px-4 py-8 sm:px-8">
@@ -371,6 +405,14 @@ function Guide({ done, current, shown, wide, onPick }: { done: boolean[]; curren
         );
       })}
     </ol>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="currentColor" aria-hidden>
+      <path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2Z" />
+    </svg>
   );
 }
 

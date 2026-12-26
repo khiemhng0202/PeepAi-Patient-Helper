@@ -1,6 +1,6 @@
 import type { Alert, AuditLogEntry, PatientProfile, Role, SensorHealth } from "@peep/types";
 import type { AlertEvent, Clock, Hub, Notifier, Repository, Scheduler } from "../domain/ports.ts";
-import type { Account } from "../auth.ts";
+import type { Account } from "../users.ts";
 
 export class InMemoryRepository implements Repository {
   private patients = new Map<string, PatientProfile>();
