@@ -16,6 +16,7 @@
     "socket.io-client": "^4.8.0"
   },
   "devDependencies": {
+    "@peep/backend": "workspace:*",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",

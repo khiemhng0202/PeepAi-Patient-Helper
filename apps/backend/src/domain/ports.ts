@@ -1,5 +1,5 @@
 import type { Alert, AuditLogEntry, PatientProfile, Role, SensorHealth } from "@peep/types";
-import type { Account } from "../auth.ts";
+import type { Account } from "../users.ts";
 
 // ---- time (injectable so escalation timeouts are testable without waiting) ----
 export interface Clock {

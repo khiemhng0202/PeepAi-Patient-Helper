@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import type { Session } from "./api";
+import { boxed } from "./transport";
 
 // Remember the login across restarts: expo-secure-store on phones (encrypted),
 // sessionStorage on web (secure store has no web backend). Lost on restart only
@@ -16,6 +17,7 @@ async function secure() {
 }
 
 export async function saveSession(value: Stored): Promise<void> {
+  if (boxed) return;
   const json = JSON.stringify(value);
   if (Platform.OS === "web") {
     try {
@@ -29,6 +31,7 @@ export async function saveSession(value: Stored): Promise<void> {
 }
 
 export async function loadSession(): Promise<Stored | null> {
+  if (boxed) return null;
   let json: string | null = null;
   if (Platform.OS === "web") {
     try {
@@ -48,6 +51,7 @@ export async function loadSession(): Promise<Stored | null> {
 }
 
 export async function clearSession(): Promise<void> {
+  if (boxed) return;
   if (Platform.OS === "web") {
     try {
       sessionStorage.removeItem(KEY);

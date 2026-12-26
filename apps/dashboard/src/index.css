@@ -3,6 +3,7 @@
 /* Short viewports (landscape phones, page zoom, large browser text): nothing
    sticks and the whole panel scrolls. In em, so the browser text size counts. */
 @custom-variant short (@media (max-height: 38.75em));
+@custom-variant flat (@media (max-height: 30em)); /* a phone held sideways */
 
 /* PEEP AI type (OFL, src/fonts/OFL-*.txt): Be Vietnam Pro for text, Inter for
    figures. Bundled, not loaded from Google, so the board renders offline. */

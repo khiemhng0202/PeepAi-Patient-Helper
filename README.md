@@ -157,6 +157,8 @@ Three pieces, three hosts.
 
 `vercel.json` at the repo root runs `pnpm build:site`, which builds the dashboard into `apps/dashboard/dist` and the patient and caregiver app (web export, demo login on) into `apps/dashboard/dist/app`. One site serves three pages: the dashboard at `/`, the app at `/app`, and a guided demo for judges at `/demo` that runs both side by side (`apps/dashboard/src/demo`).
 
+`/play` opens that page on the presentation: the real apps play the whole workflow by themselves in about 80 seconds, in Vietnamese or English (`?lang=vi`, `?lang=en`). It needs no server. Each visitor gets a private in-browser backend (`apps/backend/src/sandbox.ts`), and `sandbox.test.ts` checks that it answers like the real one. The steps are in `apps/dashboard/src/demo/script.ts`; the phone buttons are named through the app's own strings.
+
 - Vercel → **Add New → Project** → import this repo.
 - Required env var: `VITE_API_URL` = your Render backend URL.
 

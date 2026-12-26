@@ -1,4 +1,5 @@
 import type { Alert, CareCategory, DependencyLevel, Fatigue, JawControl, LocationType, PatientProfile, Role, SensorHealth, SensorSample } from "@peep/types";
+import { http } from "./transport";
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -49,7 +50,7 @@ export const DEMO_PATIENTS = [
 ];
 
 async function post<T>(path: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await http(`${API_URL}${path}`, {
     method: "POST",
     // Fastify rejects an empty body that is declared as JSON (400).
     headers: { ...(body ? { "content-type": "application/json" } : {}), authorization: `Bearer ${token}` },
@@ -60,7 +61,7 @@ async function post<T>(path: string, token: string, body?: unknown): Promise<T> 
 }
 
 export async function login(username: string, password: string): Promise<Session> {
-  const res = await fetch(`${API_URL}/auth/login`, {
+  const res = await http(`${API_URL}/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
@@ -78,14 +79,14 @@ export const cancelGesture = (token: string, patientId: string) =>
 export const ackAlert = (token: string, alertId: string) => post<Alert>(`/alerts/${alertId}/ack`, token);
 
 export async function caregiverAlerts(token: string): Promise<Alert[]> {
-  const res = await fetch(`${API_URL}/caregiver/alerts`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await http(`${API_URL}/caregiver/alerts`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<Alert[]>;
 }
 
 export async function getSignal(token: string, patientId: string, view?: "live" | "pattern"): Promise<PatientSignal> {
   const q = view ? `?view=${view}` : "";
-  const res = await fetch(`${API_URL}/patients/${patientId}/signal${q}`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await http(`${API_URL}/patients/${patientId}/signal${q}`, { headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<PatientSignal>;
 }
@@ -129,7 +130,7 @@ export class ApiError extends Error {
 }
 
 async function req<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await http(`${API_URL}${path}`, {
     ...init,
     headers: {
       ...(init.body ? { "content-type": "application/json" } : {}),

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { io } from "socket.io-client";
 import type { Alert, PatientProfile } from "@peep/types";
 import {
   API_URL,
@@ -11,6 +10,7 @@ import {
   resolveAlert,
   type Session,
 } from "./api.ts";
+import { openFeed } from "./transport.ts";
 import { ROLE_VI, elapsed, hms, isOpen, isUrgent } from "./labels.ts";
 import { ActivityPanel, AlertRow, DataChip, LostNotice, PatientList, StatusBand, type BoardEvent, type DataState } from "./overview.tsx";
 import { AddPatient } from "./addpatient.tsx";
@@ -163,7 +163,7 @@ function Dashboard({ session, onLogout }: { session: Session; onLogout: () => vo
 
   useEffect(() => {
     void refetch();
-    const socket = io(API_URL, { transports: ["websocket", "polling"], auth: { token } });
+    const socket = openFeed(API_URL, token);
     socket.on("connect", () => {
       setConn("online");
       // Events sent while the socket was down, or before it first opened, are

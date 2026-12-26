@@ -10,6 +10,7 @@ import type {
   Role,
   SensorSample,
 } from "@peep/types";
+import { http } from "./transport.ts";
 
 export interface SignalEvent {
   kind: "bite" | "hold";
@@ -39,7 +40,7 @@ export interface Session {
 }
 
 async function req<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await http(`${API_URL}${path}`, {
     ...init,
     headers: {
       // Fastify rejects an empty body that is declared as JSON (400).
@@ -53,7 +54,7 @@ async function req<T>(path: string, token: string, init: RequestInit = {}): Prom
 }
 
 export async function login(username: string, password: string): Promise<Session> {
-  const res = await fetch(`${API_URL}/auth/login`, {
+  const res = await http(`${API_URL}/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
