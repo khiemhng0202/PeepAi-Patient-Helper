@@ -110,6 +110,15 @@ export function setFrameClock(frame: HTMLIFrameElement, clock: StageClock): void
   } as DateConstructor;
 }
 
+/** Phones show no scrollbars, and at this size the board's would only be clutter. Scrolling still works. */
+export function hideFrameScrollbars(frame: HTMLIFrameElement): void {
+  const doc = frame.contentDocument;
+  if (!doc) return;
+  const style = doc.createElement("style");
+  style.textContent = "* { scrollbar-width: none } *::-webkit-scrollbar { display: none }";
+  doc.head.append(style);
+}
+
 /** While the director drives, apps may not take focus: it would scroll the page and open phone keyboards. */
 export function setFrameFocus(frame: HTMLIFrameElement | null, allowed: boolean): void {
   const proto = windowOf(frame)?.HTMLElement.prototype as (HTMLElement & { peepFocus?: HTMLElement["focus"] }) | undefined;
